@@ -191,6 +191,31 @@ extends RequestAwareLogging {
 
     }
 
+  // ES3
+  def getFriendlyNameFor(groupId: String)(using request: RequestHeader): Future[Option[String]] = httpClient
+    .get(
+      url"$espBaseUrl/enrolment-store-proxy/enrolment-store/groups/$groupId/enrolments?type=principal"
+    )
+    .execute[HttpResponse]
+    .map { response =>
+      response.status match {
+        case Status.OK =>
+          (response.json \ "enrolments")
+            .as[Seq[Enrolment]]
+            .find(_.service == "HMRC-AS-AGENT")
+            .flatMap(_.identifiers.find(_.key == "FriendlyName"))
+            .map(i => i.value)
+        case Status.NO_CONTENT => None
+        case other =>
+          throw UpstreamErrorResponse(
+            response.body,
+            other,
+            other
+          )
+      }
+
+    }
+
   // ES8
   def allocateEnrolmentToAgent(
     groupId: String,

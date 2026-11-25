@@ -39,7 +39,11 @@ trait MockClientDetailsService {
   )(
     response: Either[ClientDetailsFailureResponse, ClientDetailsResponse]
   ): OngoingStubbing[Future[Either[ClientDetailsFailureResponse, ClientDetailsResponse]]] = when(
-    mockClientDetailsService.findClientDetails(eqs(service), eqs(clientId))(using any[RequestHeader])
+    mockClientDetailsService.findClientDetails(
+      eqs(service),
+      eqs(clientId),
+      any[Option[Boolean]]()
+    )(using any[RequestHeader])
   ).thenReturn(Future.successful(response))
 
 }

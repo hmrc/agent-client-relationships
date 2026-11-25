@@ -279,6 +279,39 @@ extends Eventually {
     )
   )
 
+  def givenAgentEnrolmentWithFriendlyNameExistsForGroupId(
+    groupId: String,
+    friendlyName: String
+  ): StubMapping = stubFor(
+    get(urlEqualTo(s"$esBaseUrl/groups/$groupId/enrolments?type=principal")).willReturn(
+      aResponse()
+        .withStatus(200)
+        .withBody(s"""
+                     |{
+                     |    "startRecord": 1,
+                     |    "totalRecords": 1,
+                     |    "enrolments": [
+                     |        {
+                     |           "service": "HMRC-AS-AGENT",
+                     |           "state": "active",
+                     |           "friendlyName": "$friendlyName",
+                     |           "identifiers": [
+                     |              {
+                     |                 "key": "AgentReferenceNumber",
+                     |                 "value": "TARN0000001"
+                     |              },
+                     |              {
+                     |                 "key": "FriendlyName",
+                     |                 "value": "$friendlyName"
+                     |              }
+                     |           ]
+                     |        }
+                     |    ]
+                     |}
+             """.stripMargin)
+    )
+  )
+
   def givenEnrolmentNotExistsForGroupId(groupId: String): StubMapping = stubFor(
     get(urlEqualTo(s"$esBaseUrl/groups/$groupId/enrolments?type=principal")).willReturn(
       aResponse().withStatus(204)
