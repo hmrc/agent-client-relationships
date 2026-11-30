@@ -124,7 +124,7 @@ extends RequestAwareLogging {
       }
 
     clientDetails.flatMap {
-      case Left(ClientDetailsNotFound) if ignoreMissingClientDetails.contains(true) =>
+      case Left(_) if ignoreMissingClientDetails.contains(true) =>
         getFriendlyNameForDelegatedEnrolmentKey(
           LocalEnrolmentKey(enrolmentKey(service, clientId))
         ).map { maybeFriendlyName =>
