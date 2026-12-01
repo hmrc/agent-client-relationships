@@ -518,7 +518,7 @@ with MappingStubs {
           setupCommonStubs(request)
           givenVatCustomerInfoError("101747641", NOT_FOUND)
           givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
-          givenAgentEnrolmentWithFriendlyNameExistsForGroupId("foo", "My Agency")
+          givenEnrolmentWithFriendlyNameExistsForAgentGroupId(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")),"foo", "My Agency")
 
           val result = doGetRequest(request.uri)
           result.status shouldBe 200
@@ -536,7 +536,7 @@ with MappingStubs {
           setupCommonStubs(request)
           givenVatCustomerInfoError("101747641", NOT_FOUND)
           givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
-          givenAgentEnrolmentWithFriendlyNameExistsForGroupId("foo", "My Agency")
+          givenEnrolmentWithFriendlyNameExistsForAgentGroupId(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")),"foo", "My Agency")
 
           val result = doGetRequest(request.uri)
           result.status shouldBe 404
@@ -548,7 +548,7 @@ with MappingStubs {
           setupCommonStubs(request)
           givenVatCustomerInfoError("101747641", NOT_FOUND)
           givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
-          givenAgentEnrolmentWithFriendlyNameExistsForGroupId("foo", "My Agency")
+          givenEnrolmentWithFriendlyNameExistsForAgentGroupId(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")),"foo", "My Agency")
 
           val result = doGetRequest(request.uri)
           result.status shouldBe 404

@@ -31,6 +31,7 @@ import uk.gov.hmrc.agentclientrelationships.connectors.ClientDetailsConnector
 import uk.gov.hmrc.agentclientrelationships.connectors.EnrolmentStoreProxyConnector
 import uk.gov.hmrc.agentclientrelationships.connectors.HipConnector
 import uk.gov.hmrc.agentclientrelationships.model.CitizenDetails
+import uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.ClientStatus.Deregistered
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.ClientStatus.Inactive
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.ClientStatus.Insolvent
@@ -633,7 +634,7 @@ extends UnitSpec {
           when(
             mockEsConnector.getDelegatedGroupIdsFor(any[uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey])(using any[RequestHeader])
           ).thenReturn(Future.successful(Set("group1")))
-          when(mockEsConnector.getFriendlyNameFor(eqTo[String]("group1"))(using any[RequestHeader]))
+          when(mockEsConnector.getFriendlyNameFor(eqTo(EnrolmentKey("HMRC-MTD-VAT~VRN~123456789")), eqTo[String]("group1"))(using any[RequestHeader]))
             .thenReturn(Future.successful(Some("Friendly Name")))
 
           await(service.findClientDetails(

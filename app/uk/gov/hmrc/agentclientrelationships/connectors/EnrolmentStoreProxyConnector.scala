@@ -192,9 +192,12 @@ extends RequestAwareLogging {
     }
 
   // ES3
-  def getFriendlyNameFor(groupId: String)(using request: RequestHeader): Future[Option[String]] = httpClient
+  def getFriendlyNameFor(
+    enrolmentKey: EnrolmentKey,
+    groupId: String
+  )(using request: RequestHeader): Future[Option[String]] = httpClient
     .get(
-      url"$espBaseUrl/enrolment-store-proxy/enrolment-store/groups/$groupId/enrolments?type=principal"
+      url"$espBaseUrl/enrolment-store-proxy/enrolment-store/groups/$groupId/enrolments?type=delegated"
     )
     .execute[HttpResponse]
     .map { response =>
@@ -202,9 +205,11 @@ extends RequestAwareLogging {
         case Status.OK =>
           (response.json \ "enrolments")
             .as[Seq[Enrolment]]
-            .find(_.service == "HMRC-AS-AGENT")
-            .flatMap(_.identifiers.find(_.key == "FriendlyName"))
-            .map(i => i.value)
+            .find(enrolment =>
+              enrolment.service == enrolmentKey.service &&
+                enrolmentKey.identifiers.forall(enrolment.identifiers.contains)
+            )
+            .map(_.friendlyName)
         case Status.NO_CONTENT => None
         case other =>
           throw UpstreamErrorResponse(

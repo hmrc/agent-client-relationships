@@ -148,7 +148,7 @@ extends RequestAwareLogging {
       maybeGroupId <- es.getDelegatedGroupIdsFor(enrolKey)
       maybeFriendlyName <-
         maybeGroupId.headOption match {
-          case Some(groupId) => es.getFriendlyNameFor(groupId)
+          case Some(groupId) => es.getFriendlyNameFor(enrolKey, groupId)
           case None => Future.successful(None)
         }
     } yield maybeFriendlyName
