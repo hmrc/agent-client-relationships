@@ -21,8 +21,10 @@ import play.api.libs.json.Json
 import play.api.mvc.RequestHeader
 import uk.gov.hmrc.agentclientrelationships.config.AppConfig
 import uk.gov.hmrc.agentclientrelationships.connectors.ClientDetailsConnector
+import uk.gov.hmrc.agentclientrelationships.connectors.EnrolmentStoreProxyConnector
 import uk.gov.hmrc.agentclientrelationships.connectors.HipConnector
 import uk.gov.hmrc.agentclientrelationships.model.CitizenDetails
+import uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey as LocalEnrolmentKey
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.ClientStatus.*
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.KnownFactType.*
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.*
@@ -31,6 +33,7 @@ import uk.gov.hmrc.agentclientrelationships.model.clientDetails.vat.VatCustomerD
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdIt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdItSupp
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.*
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.EnrolmentKey.enrolmentKey
 import uk.gov.hmrc.agentclientrelationships.util.RequestAwareLogging
 import uk.gov.hmrc.domain.TaxIdentifier
 
@@ -43,6 +46,7 @@ import scala.concurrent.Future
 @Singleton
 class ClientDetailsService @Inject() (
   clientDetailsConnector: ClientDetailsConnector,
+  es: EnrolmentStoreProxyConnector,
   hipConnector: HipConnector,
   appConfig: AppConfig
 )(using ec: ExecutionContext)
@@ -103,19 +107,51 @@ extends RequestAwareLogging {
 
   def findClientDetails(
     service: String,
-    clientId: String
-  )(using request: RequestHeader): Future[Either[ClientDetailsFailureResponse, ClientDetailsResponse]] =
-    service.toUpperCase match {
-      case "HMRC-MTD-IT" | "HMRC-MTD-IT-SUPP" => getItsaClientDetails(clientId)
-      case "HMRC-MTD-VAT" => getVatClientDetails(clientId)
-      case "HMRC-TERS-ORG" => getTrustClientDetails(Right(Utr(clientId)))
-      case "HMRC-TERSNT-ORG" => getTrustClientDetails(Left(Urn(clientId)))
-      case "PERSONAL-INCOME-RECORD" => getIrvClientDetails(clientId)
-      case "HMRC-CGT-PD" => getCgtClientDetails(clientId)
-      case "HMRC-PPT-ORG" => getPptClientDetails(clientId)
-      case "HMRC-CBC-ORG" => getCbcClientDetails(clientId)
-      case "HMRC-PILLAR2-ORG" => getPillar2ClientDetails(clientId)
+    clientId: String,
+    ignoreMissingClientDetails: Option[Boolean] = None
+  )(using request: RequestHeader): Future[Either[ClientDetailsFailureResponse, ClientDetailsResponse]] = {
+    val clientDetails =
+      service.toUpperCase match {
+        case "HMRC-MTD-IT" | "HMRC-MTD-IT-SUPP" => getItsaClientDetails(clientId)
+        case "HMRC-MTD-VAT" => getVatClientDetails(clientId)
+        case "HMRC-TERS-ORG" => getTrustClientDetails(Right(Utr(clientId)))
+        case "HMRC-TERSNT-ORG" => getTrustClientDetails(Left(Urn(clientId)))
+        case "PERSONAL-INCOME-RECORD" => getIrvClientDetails(clientId)
+        case "HMRC-CGT-PD" => getCgtClientDetails(clientId)
+        case "HMRC-PPT-ORG" => getPptClientDetails(clientId)
+        case "HMRC-CBC-ORG" => getCbcClientDetails(clientId)
+        case "HMRC-PILLAR2-ORG" => getPillar2ClientDetails(clientId)
+      }
+
+    clientDetails.flatMap {
+      case Left(_) if ignoreMissingClientDetails.contains(true) =>
+        getFriendlyNameForDelegatedEnrolmentKey(
+          LocalEnrolmentKey(enrolmentKey(service, clientId))
+        ).map { maybeFriendlyName =>
+          Right(
+            ClientDetailsResponse(
+              name = maybeFriendlyName.getOrElse(""),
+              status = None,
+              isOverseas = None,
+              knownFacts = Seq.empty,
+              knownFactType = None
+            )
+          ): Either[ClientDetailsFailureResponse, ClientDetailsResponse]
+        }
+
+      case result => Future.successful(result)
     }
+  }
+
+  private def getFriendlyNameForDelegatedEnrolmentKey(enrolKey: LocalEnrolmentKey)(using request: RequestHeader): Future[Option[String]] =
+    for {
+      maybeGroupId <- es.getDelegatedGroupIdsFor(enrolKey)
+      maybeFriendlyName <-
+        maybeGroupId.headOption match {
+          case Some(groupId) => es.getFriendlyNameFor(groupId)
+          case None => Future.successful(None)
+        }
+    } yield maybeFriendlyName
 
   private def makeItsaOverseasResponse(
     countryCodes: Seq[String],
