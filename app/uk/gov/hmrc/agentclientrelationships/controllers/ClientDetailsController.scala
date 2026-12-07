@@ -72,7 +72,7 @@ with AuthActions {
   def findClientDetails(
     service: String,
     clientId: String,
-    ignoreMissingClientDetails: Option[Boolean]
+    ignoreMissingClientDetails: Boolean = false
   ): Action[AnyContent] = Action.async { request =>
     given play.api.mvc.RequestHeader = request
     withAuthorisedAsAgent { arn =>

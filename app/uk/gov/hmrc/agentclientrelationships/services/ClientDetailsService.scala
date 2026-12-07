@@ -33,7 +33,6 @@ import uk.gov.hmrc.agentclientrelationships.model.clientDetails.vat.VatCustomerD
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdIt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdItSupp
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.*
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.EnrolmentKey.enrolmentKey
 import uk.gov.hmrc.agentclientrelationships.util.RequestAwareLogging
 import uk.gov.hmrc.domain.TaxIdentifier
 
@@ -42,12 +41,14 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
+import scala.util.control.NonFatal
 
 @Singleton
 class ClientDetailsService @Inject() (
   clientDetailsConnector: ClientDetailsConnector,
   es: EnrolmentStoreProxyConnector,
   hipConnector: HipConnector,
+  validationService: ValidationService,
   appConfig: AppConfig
 )(using ec: ExecutionContext)
 extends RequestAwareLogging {
@@ -108,7 +109,7 @@ extends RequestAwareLogging {
   def findClientDetails(
     service: String,
     clientId: String,
-    ignoreMissingClientDetails: Option[Boolean] = None
+    ignoreMissingClientDetails: Boolean = false
   )(using request: RequestHeader): Future[Either[ClientDetailsFailureResponse, ClientDetailsResponse]] = {
     val clientDetails =
       service.toUpperCase match {
@@ -124,10 +125,32 @@ extends RequestAwareLogging {
       }
 
     clientDetails.flatMap {
-      case Left(_) if ignoreMissingClientDetails.contains(true) =>
-        getFriendlyNameForDelegatedEnrolmentKey(
-          LocalEnrolmentKey(enrolmentKey(service, clientId))
-        ).map { maybeFriendlyName =>
+      case Left(_) if ignoreMissingClientDetails =>
+        val serviceType = Service(service.toUpperCase)
+        val suppliedId = serviceType.supportedSuppliedClientIdType.createUnderlying(clientId)
+
+        // TODO: standardise this pattern across repo  TaxIdentifier/expandClientId/Validation
+
+        val friendlyName = expandClientId(serviceType, suppliedId).flatMap {
+          case (_, None) if serviceType == MtdIt || serviceType == MtdItSupp =>
+            logger.warn("Cannot look up the friendly name: no MTDITID found")
+            Future.successful(None)
+
+          case (suppliedId, maybeClientTaxId) =>
+            maybeClientTaxId.getOrElse(suppliedId) match {
+              case NinoWithoutSuffix(_) => Future.successful(None)
+
+              case clientTaxId =>
+                validationService
+                  .validateForEnrolmentKey(
+                    serviceType.id,
+                    clientTaxId.value,
+                    None
+                  )
+                  .flatMap(getFriendlyNameForDelegatedEnrolmentKey)
+            }
+        }
+        friendlyName.map { maybeFriendlyName =>
           Right(
             ClientDetailsResponse(
               name = maybeFriendlyName.getOrElse(""),
@@ -143,15 +166,22 @@ extends RequestAwareLogging {
     }
   }
 
-  private def getFriendlyNameForDelegatedEnrolmentKey(enrolKey: LocalEnrolmentKey)(using request: RequestHeader): Future[Option[String]] =
-    for {
-      maybeGroupId <- es.getDelegatedGroupIdsFor(enrolKey)
-      maybeFriendlyName <-
-        maybeGroupId.headOption match {
-          case Some(groupId) => es.getFriendlyNameFor(enrolKey, groupId)
-          case None => Future.successful(None)
-        }
-    } yield maybeFriendlyName
+  private def getFriendlyNameForDelegatedEnrolmentKey(enrolKey: LocalEnrolmentKey)(using request: RequestHeader): Future[Option[String]] = {
+    val friendlyName =
+      for {
+        maybeGroupId <- es.getDelegatedGroupIdsFor(enrolKey)
+        maybeFriendlyName <-
+          maybeGroupId.headOption match {
+            case Some(groupId) => es.getFriendlyNameFor(enrolKey, groupId)
+            case None => Future.successful(None)
+          }
+      } yield maybeFriendlyName
+
+    friendlyName.recover { case NonFatal(ex) =>
+      logger.warn(s"Could not retrieve friendly name for enrolment ${enrolKey.tag}: ${ex.getMessage}")
+      None
+    }
+  }
 
   private def makeItsaOverseasResponse(
     countryCodes: Seq[String],

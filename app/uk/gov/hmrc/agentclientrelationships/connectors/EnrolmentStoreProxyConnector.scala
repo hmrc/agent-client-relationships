@@ -24,6 +24,7 @@ import play.api.libs.json.JsObject
 import play.api.libs.json.Json
 import play.api.libs.ws.JsonBodyWritables.writeableOf_JsValue
 import play.api.libs.json.OWrites
+import play.api.libs.json.Reads
 import play.api.mvc.RequestHeader
 import sttp.model.Uri.UriContext
 import uk.gov.hmrc.agentclientrelationships.config.AppConfig
@@ -55,6 +56,14 @@ object ES8Request:
 case class ES2Response(enrolments: Seq[Enrolment])
 object ES2Response:
   given format: Format[ES2Response] = Json.format[ES2Response]
+
+case class ES5Response(
+  service: String,
+  friendlyName: String,
+  identifiers: Seq[Identifier]
+)
+object ES5Response:
+  given reads: Reads[ES5Response] = Json.reads[ES5Response]
 
 case class ES19Request(friendlyName: String)
 object ES19Request:
@@ -191,32 +200,24 @@ extends RequestAwareLogging {
 
     }
 
-  // ES3
+  // ES5
   def getFriendlyNameFor(
     enrolmentKey: EnrolmentKey,
     groupId: String
   )(using request: RequestHeader): Future[Option[String]] = httpClient
     .get(
-      url"$espBaseUrl/enrolment-store-proxy/enrolment-store/groups/$groupId/enrolments?type=delegated"
+      url"$espBaseUrl/enrolment-store-proxy/enrolment-store/groups/$groupId/enrolments/$enrolmentKey"
     )
     .execute[HttpResponse]
     .map { response =>
       response.status match {
         case Status.OK =>
-          (response.json \ "enrolments")
-            .as[Seq[Enrolment]]
-            .find(enrolment =>
-              enrolment.service == enrolmentKey.service &&
-                enrolmentKey.identifiers.forall(enrolment.identifiers.contains)
-            )
-            .map(_.friendlyName)
-        case Status.NO_CONTENT => None
-        case other =>
-          throw UpstreamErrorResponse(
-            response.body,
-            other,
-            other
-          )
+          val enrolment = response.json.as[ES5Response]
+          Option.when(
+            enrolment.service == enrolmentKey.service &&
+              enrolmentKey.identifiers.forall(enrolment.identifiers.contains)
+          )(enrolment.friendlyName)
+        case _ => None
       }
 
     }

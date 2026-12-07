@@ -42,7 +42,7 @@ trait MockClientDetailsService {
     mockClientDetailsService.findClientDetails(
       eqs(service),
       eqs(clientId),
-      any[Option[Boolean]]()
+      any[Boolean]()
     )(using any[RequestHeader])
   ).thenReturn(Future.successful(response))
 

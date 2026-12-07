@@ -62,12 +62,14 @@ extends UnitSpec {
   val mockClientDetailsConnector: ClientDetailsConnector = mock[ClientDetailsConnector]
   val mockEsConnector: EnrolmentStoreProxyConnector = mock[EnrolmentStoreProxyConnector]
   val mockHipConnector: HipConnector = mock[HipConnector]
+  val mockValidationService: ValidationService = mock[ValidationService]
   val mockAppConfig: AppConfig = mock[AppConfig]
   val service =
     new ClientDetailsService(
       mockClientDetailsConnector,
       mockEsConnector,
       mockHipConnector,
+      mockValidationService,
       mockAppConfig
     )
   given request: RequestHeader = FakeRequest()
@@ -609,13 +611,20 @@ extends UnitSpec {
             Future.successful(Left(ClientDetailsNotFound))
           )
           when(
+            mockValidationService.validateForEnrolmentKey(
+              eqTo("HMRC-MTD-VAT"),
+              eqTo("123456789"),
+              eqTo(Option.empty[String])
+            )(using any[RequestHeader])
+          ).thenReturn(Future.successful(EnrolmentKey("HMRC-MTD-VAT~VRN~123456789")))
+          when(
             mockEsConnector.getDelegatedGroupIdsFor(any[uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey])(using any[RequestHeader])
           ).thenReturn(Future.successful(Set.empty[String]))
 
           await(service.findClientDetails(
             "HMRC-MTD-VAT",
             "123456789",
-            Some(true)
+            true
           )) shouldBe Right(
             ClientDetailsResponse(
               name = "",
@@ -632,6 +641,13 @@ extends UnitSpec {
             Future.successful(Left(ClientDetailsNotFound))
           )
           when(
+            mockValidationService.validateForEnrolmentKey(
+              eqTo("HMRC-MTD-VAT"),
+              eqTo("123456789"),
+              eqTo(Option.empty[String])
+            )(using any[RequestHeader])
+          ).thenReturn(Future.successful(EnrolmentKey("HMRC-MTD-VAT~VRN~123456789")))
+          when(
             mockEsConnector.getDelegatedGroupIdsFor(any[uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey])(using any[RequestHeader])
           ).thenReturn(Future.successful(Set("group1")))
           when(mockEsConnector.getFriendlyNameFor(eqTo(EnrolmentKey("HMRC-MTD-VAT~VRN~123456789")), eqTo[String]("group1"))(using any[RequestHeader]))
@@ -640,7 +656,7 @@ extends UnitSpec {
           await(service.findClientDetails(
             "HMRC-MTD-VAT",
             "123456789",
-            Some(true)
+            true
           )) shouldBe Right(
             ClientDetailsResponse(
               name = "Friendly Name",
