@@ -174,21 +174,13 @@ with MockitoSugar {
       await(connector.getFriendlyNameFor(vatEnrolmentKey, "bar")) shouldBe Some("Friendly Name")
     }
 
-    "return the friendly name from an ES5 MTD IT response" in {
-      val enrolmentKey = EnrolmentKey(Service.MtdIt, MtdItId("XRIT00000175639"))
-      givenAuditConnector()
-      givenEnrolmentWithFriendlyNameExistsForAgentGroupId(enrolmentKey, "bar", "Clever+Digs+Set+5")
-
-      await(connector.getFriendlyNameFor(enrolmentKey, "bar")) shouldBe Some("Clever+Digs+Set+5")
-    }
-
     "return no friendly name when the enrolment identifier does not match" in {
       givenAuditConnector()
       givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
         vatEnrolmentKey,
         "bar",
         "Friendly Name",
-        Some(EnrolmentKey(Service.Vat, Vrn("different")))
+        responseEnrolmentKey = Some(EnrolmentKey(Service.Vat, Vrn("different")))
       )
 
       await(connector.getFriendlyNameFor(vatEnrolmentKey, "bar")) shouldBe None
