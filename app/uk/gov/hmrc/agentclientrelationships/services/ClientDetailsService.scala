@@ -111,60 +111,63 @@ extends RequestAwareLogging {
     clientId: String,
     ignoreMissingClientDetails: Boolean = false
   )(using request: RequestHeader): Future[Either[ClientDetailsFailureResponse, ClientDetailsResponse]] = {
-    val clientDetails =
-      service.toUpperCase match {
-        case "HMRC-MTD-IT" | "HMRC-MTD-IT-SUPP" => getItsaClientDetails(clientId)
-        case "HMRC-MTD-VAT" => getVatClientDetails(clientId)
-        case "HMRC-TERS-ORG" => getTrustClientDetails(Right(Utr(clientId)))
-        case "HMRC-TERSNT-ORG" => getTrustClientDetails(Left(Urn(clientId)))
-        case "PERSONAL-INCOME-RECORD" => getIrvClientDetails(clientId)
-        case "HMRC-CGT-PD" => getCgtClientDetails(clientId)
-        case "HMRC-PPT-ORG" => getPptClientDetails(clientId)
-        case "HMRC-CBC-ORG" => getCbcClientDetails(clientId)
-        case "HMRC-PILLAR2-ORG" => getPillar2ClientDetails(clientId)
-      }
 
-    clientDetails.flatMap {
-      case Left(_) if ignoreMissingClientDetails =>
-        val serviceType = Service(service.toUpperCase)
-        val suppliedId = serviceType.supportedSuppliedClientIdType.createUnderlying(clientId)
-
-        // TODO: standardise this pattern across repo  TaxIdentifier/expandClientId/Validation
-
-        val friendlyName = expandClientId(serviceType, suppliedId).flatMap {
-          case (_, None) if serviceType == MtdIt || serviceType == MtdItSupp =>
-            logger.warn("Cannot look up the friendly name: no MTDITID found")
-            Future.successful(None)
-
-          case (suppliedId, maybeClientTaxId) =>
-            maybeClientTaxId.getOrElse(suppliedId) match {
-              case NinoWithoutSuffix(_) => Future.successful(None)
-
-              case clientTaxId =>
-                validationService
-                  .validateForEnrolmentKey(
-                    serviceType.id,
-                    clientTaxId.value,
-                    None
-                  )
-                  .flatMap(getFriendlyNameForDelegatedEnrolmentKey)
-            }
-        }
-        friendlyName.map { maybeFriendlyName =>
-          Right(
-            ClientDetailsResponse(
-              name = maybeFriendlyName.getOrElse(""),
-              status = None,
-              isOverseas = None,
-              knownFacts = Seq.empty,
-              knownFactType = None
+    (service.toUpperCase match {
+      case "HMRC-MTD-IT" | "HMRC-MTD-IT-SUPP" => getItsaClientDetails(clientId)
+      case "HMRC-MTD-VAT" => getVatClientDetails(clientId)
+      case "HMRC-TERS-ORG" => getTrustClientDetails(Right(Utr(clientId)))
+      case "HMRC-TERSNT-ORG" => getTrustClientDetails(Left(Urn(clientId)))
+      case "PERSONAL-INCOME-RECORD" => getIrvClientDetails(clientId)
+      case "HMRC-CGT-PD" => getCgtClientDetails(clientId)
+      case "HMRC-PPT-ORG" => getPptClientDetails(clientId)
+      case "HMRC-CBC-ORG" => getCbcClientDetails(clientId)
+      case "HMRC-PILLAR2-ORG" => getPillar2ClientDetails(clientId)
+    })
+      .flatMap {
+        case Left(_) if ignoreMissingClientDetails =>
+          getFriendlyName(service, clientId).map { maybeName =>
+            Right(
+              ClientDetailsResponse(
+                name = maybeName.getOrElse(""),
+                status = None,
+                isOverseas = None,
+                knownFacts = Seq.empty,
+                knownFactType = None
+              )
             )
-          ): Either[ClientDetailsFailureResponse, ClientDetailsResponse]
-        }
-
-      case result => Future.successful(result)
-    }
+          }
+        case result => Future.successful(result)
+      }
   }
+
+  private def getFriendlyName(
+    service: String,
+    clientId: String
+  )(using request: RequestHeader): Future[Option[String]] =
+    val serviceType = Service(service.toUpperCase)
+    val suppliedId = serviceType.supportedSuppliedClientIdType.createUnderlying(clientId)
+
+    // TODO: standardise this pattern across repo  TaxIdentifier/expandClientId/Validation
+
+    expandClientId(serviceType, suppliedId).flatMap {
+      case (_, None) if serviceType == MtdIt || serviceType == MtdItSupp =>
+        logger.warn("Cannot look up the friendly name: no MTDITID found")
+        Future.successful(None)
+
+      case (suppliedId, maybeClientTaxId) =>
+        maybeClientTaxId.getOrElse(suppliedId) match {
+          case NinoWithoutSuffix(_) => Future.successful(None)
+
+          case clientTaxId =>
+            validationService
+              .validateForEnrolmentKey(
+                serviceType.id,
+                clientTaxId.value,
+                None
+              )
+              .flatMap(getFriendlyNameForDelegatedEnrolmentKey)
+        }
+    }
 
   private def getFriendlyNameForDelegatedEnrolmentKey(enrolKey: LocalEnrolmentKey)(using request: RequestHeader): Future[Option[String]] = {
     val friendlyName =
