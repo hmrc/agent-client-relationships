@@ -19,11 +19,14 @@ package uk.gov.hmrc.agentclientrelationships.connectors
 import org.apache.pekko.Done
 import uk.gov.hmrc.agentclientrelationships.util.RequestAwareLogging
 import play.api.http.Status
+import play.api.libs.functional.syntax.*
 import play.api.libs.json.Format
 import play.api.libs.json.JsObject
+import play.api.libs.json.JsPath
 import play.api.libs.json.Json
 import play.api.libs.ws.JsonBodyWritables.writeableOf_JsValue
 import play.api.libs.json.OWrites
+import play.api.libs.json.Reads
 import play.api.mvc.RequestHeader
 import sttp.model.Uri.UriContext
 import uk.gov.hmrc.agentclientrelationships.config.AppConfig
@@ -40,6 +43,8 @@ import uk.gov.hmrc.http.UpstreamErrorResponse
 import uk.gov.hmrc.http.client.HttpClientV2
 
 import java.net.URL
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 import javax.inject.Singleton
 import scala.concurrent.ExecutionContext
@@ -55,6 +60,19 @@ object ES8Request:
 case class ES2Response(enrolments: Seq[Enrolment])
 object ES2Response:
   given format: Format[ES2Response] = Json.format[ES2Response]
+
+case class ES5Response(
+  service: String,
+  friendlyName: String,
+  identifiers: Seq[Identifier]
+)
+object ES5Response:
+  given reads: Reads[ES5Response] =
+    (
+      (JsPath \ "service").read[String] and
+        (JsPath \ "friendlyName").read[String].map(name => URLDecoder.decode(name, StandardCharsets.UTF_8)) and
+        (JsPath \ "identifiers").read[Seq[Identifier]]
+    )(ES5Response.apply)
 
 case class ES19Request(friendlyName: String)
 object ES19Request:
@@ -187,6 +205,28 @@ extends RequestAwareLogging {
             other,
             other
           )
+      }
+
+    }
+
+  // ES5
+  def getFriendlyNameFor(
+    enrolmentKey: EnrolmentKey,
+    groupId: String
+  )(using request: RequestHeader): Future[Option[String]] = httpClient
+    .get(
+      url"$espBaseUrl/enrolment-store-proxy/enrolment-store/groups/$groupId/enrolments/$enrolmentKey"
+    )
+    .execute[HttpResponse]
+    .map { response =>
+      response.status match {
+        case Status.OK =>
+          val enrolment = response.json.as[ES5Response]
+          Option.when(
+            enrolment.service == enrolmentKey.service &&
+              enrolmentKey.identifiers.forall(enrolment.identifiers.contains)
+          )(enrolment.friendlyName)
+        case _ => None
       }
 
     }

@@ -279,6 +279,37 @@ extends Eventually {
     )
   )
 
+  def givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
+    enrolmentKey: EnrolmentKey,
+    groupId: String,
+    friendlyName: String,
+    responseEnrolmentKey: Option[EnrolmentKey] = None,
+    responseStatus: Int = 200
+  ): StubMapping = {
+    val returnedEnrolmentKey = responseEnrolmentKey.getOrElse(enrolmentKey)
+    stubFor(
+      get(urlEqualTo(s"$esBaseUrl/groups/$groupId/enrolments/$enrolmentKey")).willReturn(
+        aResponse()
+          .withStatus(responseStatus)
+          .withBody(s"""
+                       |{
+                       |    "service": "${returnedEnrolmentKey.service}",
+                       |    "status": "Activated",
+                       |    "friendlyName": "$friendlyName",
+                       |    "identifiers": [
+                       |        {
+                       |            "key": "${returnedEnrolmentKey.oneIdentifier().key}",
+                       |            "value": "${returnedEnrolmentKey.oneIdentifier().value}"
+                       |        }
+                       |    ],
+                       |    "enrolmentDate": "2024-07-04 14:22:25.981",
+                       |    "activationDate": "2024-07-04 14:22:25.981"
+                       |}
+             """.stripMargin)
+      )
+    )
+  }
+
   def givenEnrolmentNotExistsForGroupId(groupId: String): StubMapping = stubFor(
     get(urlEqualTo(s"$esBaseUrl/groups/$groupId/enrolments?type=principal")).willReturn(
       aResponse().withStatus(204)

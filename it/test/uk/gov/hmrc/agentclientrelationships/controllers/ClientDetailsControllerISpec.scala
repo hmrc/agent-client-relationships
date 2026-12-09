@@ -513,6 +513,82 @@ with MappingStubs {
           )
         }
 
+        "there is no record of the client but the ignore flag is set to true" in {
+          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT/details/101747641?ignoreMissingClientDetails=true")
+          setupCommonStubs(request)
+          givenVatCustomerInfoError("101747641", NOT_FOUND)
+          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
+          givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
+            EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")),
+            "foo",
+            "My Agency"
+          )
+
+          val result = doGetRequest(request.uri)
+          result.status shouldBe 200
+          result.json shouldBe Json.obj(
+            "name" -> "My Agency",
+            "knownFacts" -> Json.arr(),
+            "hasPendingInvitation" -> false,
+            "hasExistingRelationshipFor" -> "HMRC-MTD-VAT",
+            "isMissingEacdKnownFacts" -> false
+          )
+        }
+
+        "exception raised when finding client details should still find friendly name from enrolment store" in {
+          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT/details/101747641?ignoreMissingClientDetails=true")
+          setupCommonStubs(request)
+          givenVatCustomerInfoError("101747641", INTERNAL_SERVER_ERROR)
+          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
+          givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
+            EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")),
+            "foo",
+            "My Agency"
+          )
+
+          val result = doGetRequest(request.uri)
+          result.status shouldBe 200
+          result.json shouldBe Json.obj(
+            "name" -> "My Agency",
+            "knownFacts" -> Json.arr(),
+            "hasPendingInvitation" -> false,
+            "hasExistingRelationshipFor" -> "HMRC-MTD-VAT",
+            "isMissingEacdKnownFacts" -> false
+          )
+        }
+
+        "there is no record of the client but the ignore flag is set to false" in {
+          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT/details/101747641?ignoreMissingClientDetails=false")
+          setupCommonStubs(request)
+          givenVatCustomerInfoError("101747641", NOT_FOUND)
+          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
+          givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
+            EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")),
+            "foo",
+            "My Agency"
+          )
+
+          val result = doGetRequest(request.uri)
+          result.status shouldBe 404
+          result.body shouldBe empty
+        }
+
+        "there is no record of the client but the ignore flag is not set" in {
+          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT/details/101747641")
+          setupCommonStubs(request)
+          givenVatCustomerInfoError("101747641", NOT_FOUND)
+          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
+          givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
+            EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")),
+            "foo",
+            "My Agency"
+          )
+
+          val result = doGetRequest(request.uri)
+          result.status shouldBe 404
+          result.body shouldBe empty
+        }
+
         "the relationship check fails due to missing known facts" in {
           val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-CBC-ORG/details/XCBCX1234567890")
           setupCommonStubs(request)
