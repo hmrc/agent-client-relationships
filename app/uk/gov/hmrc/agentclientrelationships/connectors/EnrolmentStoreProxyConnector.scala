@@ -19,8 +19,10 @@ package uk.gov.hmrc.agentclientrelationships.connectors
 import org.apache.pekko.Done
 import uk.gov.hmrc.agentclientrelationships.util.RequestAwareLogging
 import play.api.http.Status
+import play.api.libs.functional.syntax.*
 import play.api.libs.json.Format
 import play.api.libs.json.JsObject
+import play.api.libs.json.JsPath
 import play.api.libs.json.Json
 import play.api.libs.ws.JsonBodyWritables.writeableOf_JsValue
 import play.api.libs.json.OWrites
@@ -41,6 +43,8 @@ import uk.gov.hmrc.http.UpstreamErrorResponse
 import uk.gov.hmrc.http.client.HttpClientV2
 
 import java.net.URL
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 import javax.inject.Inject
 import javax.inject.Singleton
 import scala.concurrent.ExecutionContext
@@ -63,7 +67,12 @@ case class ES5Response(
   identifiers: Seq[Identifier]
 )
 object ES5Response:
-  given reads: Reads[ES5Response] = Json.reads[ES5Response]
+  given reads: Reads[ES5Response] =
+    (
+      (JsPath \ "service").read[String] and
+        (JsPath \ "friendlyName").read[String].map(name => URLDecoder.decode(name, StandardCharsets.UTF_8)) and
+        (JsPath \ "identifiers").read[Seq[Identifier]]
+    )(ES5Response.apply)
 
 case class ES19Request(friendlyName: String)
 object ES19Request:

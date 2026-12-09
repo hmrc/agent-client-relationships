@@ -163,12 +163,12 @@ with MockitoSugar {
       await(connector.getAgentReferenceNumberFor("bar")) shouldBe None
     }
 
-    "return the friendly name for a matching enrolment" in {
+    "return the Decoded URLEncoded friendly name for a matching enrolment" in {
       givenAuditConnector()
       givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
         vatEnrolmentKey,
         "bar",
-        "Friendly Name"
+        "Friendly+Name"
       )
 
       await(connector.getFriendlyNameFor(vatEnrolmentKey, "bar")) shouldBe Some("Friendly Name")
