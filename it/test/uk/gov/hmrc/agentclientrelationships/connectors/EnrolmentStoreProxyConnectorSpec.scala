@@ -163,6 +163,41 @@ with MockitoSugar {
       await(connector.getAgentReferenceNumberFor("bar")) shouldBe None
     }
 
+    "return the Decoded URLEncoded friendly name for a matching enrolment" in {
+      givenAuditConnector()
+      givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
+        vatEnrolmentKey,
+        "bar",
+        "Friendly+Name"
+      )
+
+      await(connector.getFriendlyNameFor(vatEnrolmentKey, "bar")) shouldBe Some("Friendly Name")
+    }
+
+    "return no friendly name when the enrolment identifier does not match" in {
+      givenAuditConnector()
+      givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
+        vatEnrolmentKey,
+        "bar",
+        "Friendly Name",
+        responseEnrolmentKey = Some(EnrolmentKey(Service.Vat, Vrn("different")))
+      )
+
+      await(connector.getFriendlyNameFor(vatEnrolmentKey, "bar")) shouldBe None
+    }
+
+    "return no friendly name when the enrolment response is not 200" in {
+      givenAuditConnector()
+      givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
+        vatEnrolmentKey,
+        "bar",
+        "Friendly Name",
+        responseStatus = INTERNAL_SERVER_ERROR
+      )
+
+      await(connector.getFriendlyNameFor(vatEnrolmentKey, "bar")) shouldBe None
+    }
+
     "return a success when updating friendly name" in {
       val testGroupId = "testGroupId"
       val testEnrolment = EnrolmentKey(MtdIt, MtdItId("ABCDEF123456789")).toString

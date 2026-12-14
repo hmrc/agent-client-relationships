@@ -17,7 +17,7 @@
 package uk.gov.hmrc.agentclientrelationships.services
 
 import org.mockito.ArgumentMatchers.any
-import org.mockito.ArgumentMatchers.{eq => eqTo}
+import org.mockito.ArgumentMatchers.eq as eqTo
 import org.mockito.Mockito.when
 import org.scalatest.prop.TableDrivenPropertyChecks.*
 import org.scalatest.prop.Tables.Table
@@ -28,8 +28,10 @@ import play.api.test.Helpers.await
 import play.api.test.Helpers.defaultAwaitTimeout
 import uk.gov.hmrc.agentclientrelationships.config.AppConfig
 import uk.gov.hmrc.agentclientrelationships.connectors.ClientDetailsConnector
+import uk.gov.hmrc.agentclientrelationships.connectors.EnrolmentStoreProxyConnector
 import uk.gov.hmrc.agentclientrelationships.connectors.HipConnector
 import uk.gov.hmrc.agentclientrelationships.model.CitizenDetails
+import uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.ClientStatus.Deregistered
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.ClientStatus.Inactive
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.ClientStatus.Insolvent
@@ -58,13 +60,17 @@ class ClientDetailsServiceSpec
 extends UnitSpec {
 
   val mockClientDetailsConnector: ClientDetailsConnector = mock[ClientDetailsConnector]
+  val mockEsConnector: EnrolmentStoreProxyConnector = mock[EnrolmentStoreProxyConnector]
   val mockHipConnector: HipConnector = mock[HipConnector]
+  val mockValidationService: ValidationService = mock[ValidationService]
   val mockAppConfig: AppConfig = mock[AppConfig]
   when(mockAppConfig.mainEnrolments).thenReturn(Map("HMRC-MTD-IT-SUPP" -> "HMRC-MTD-IT"))
   val service =
     new ClientDetailsService(
       mockClientDetailsConnector,
+      mockEsConnector,
       mockHipConnector,
+      mockValidationService,
       mockAppConfig
     )
   given request: RequestHeader = FakeRequest()
@@ -525,15 +531,18 @@ extends UnitSpec {
 
     "the service is HMRC-MTD-VAT-SUPP" when {
       "the supporting enrolment is enabled" should {
+        val enabledConfig = mock[AppConfig]
+        when(enabledConfig.mainEnrolments).thenReturn(Map("HMRC-MTD-VAT-SUPP" -> "HMRC-MTD-VAT"))
+        val enabledService =
+          new ClientDetailsService(
+            mockClientDetailsConnector,
+            mockEsConnector,
+            mockHipConnector,
+            mockValidationService,
+            enabledConfig
+          )
+
         "use VAT customer details for the VRN" in {
-          val enabledConfig = mock[AppConfig]
-          when(enabledConfig.mainEnrolments).thenReturn(Map("HMRC-MTD-VAT-SUPP" -> "HMRC-MTD-VAT"))
-          val enabledService =
-            new ClientDetailsService(
-              mockClientDetailsConnector,
-              mockHipConnector,
-              enabledConfig
-            )
           when(mockClientDetailsConnector.getVatCustomerInfo(eqTo[String]("123456789"))(using any[RequestHeader])).thenReturn(
             Future.successful(Right(VatCustomerDetails(
               None,
@@ -553,11 +562,44 @@ extends UnitSpec {
               Some(Date)
             ))
         }
+        "look up the friendly name on the supporting enrolment when VAT details are missing" in {
+          val enrolment = EnrolmentKey("HMRC-MTD-VAT-SUPP~VRN~123456789")
+          when(mockClientDetailsConnector.getVatCustomerInfo(eqTo("123456789"))(using any[RequestHeader]))
+            .thenReturn(Future.successful(Left(ClientDetailsNotFound)))
+          when(mockValidationService.validateForEnrolmentKey(
+            eqTo("HMRC-MTD-VAT-SUPP"),
+            eqTo("123456789"),
+            eqTo(Option.empty[String])
+          )(using any[RequestHeader])).thenReturn(Future.successful(enrolment))
+          when(mockEsConnector.getDelegatedGroupIdsFor(eqTo(enrolment))(using any[RequestHeader]))
+            .thenReturn(Future.successful(Set("supporting-group")))
+          when(mockEsConnector.getFriendlyNameFor(eqTo(enrolment), eqTo("supporting-group"))(using any[RequestHeader]))
+            .thenReturn(Future.successful(Some("Supporting friendly name")))
+
+          await(enabledService.findClientDetails(
+            "HMRC-MTD-VAT-SUPP",
+            "123456789",
+            ignoreMissingClientDetails = true
+          )) shouldBe
+            Right(ClientDetailsResponse(
+              "Supporting friendly name",
+              None,
+              None,
+              Seq.empty,
+              None
+            ))
+        }
       }
 
       "the supporting enrolment is disabled" should {
         "return client details not found" in {
           await(service.findClientDetails("HMRC-MTD-VAT-SUPP", "123456789")) shouldBe Left(ClientDetailsNotFound)
+          await(service.findClientDetails(
+            "HMRC-MTD-VAT-SUPP",
+            "123456789",
+            ignoreMissingClientDetails = true
+          )) shouldBe
+            Left(ClientDetailsNotFound)
         }
       }
     }
@@ -638,6 +680,68 @@ extends UnitSpec {
           )
 
           await(service.findClientDetails("HMRC-MTD-VAT", "123456789")) shouldBe Left(ClientDetailsNotFound)
+        }
+
+        "return empty client details when the ignore flag is true and a friendly name doesn't exist" in {
+          when(mockClientDetailsConnector.getVatCustomerInfo(eqTo[String]("123456789"))(using any[RequestHeader])).thenReturn(
+            Future.successful(Left(ClientDetailsNotFound))
+          )
+          when(
+            mockValidationService.validateForEnrolmentKey(
+              eqTo("HMRC-MTD-VAT"),
+              eqTo("123456789"),
+              eqTo(Option.empty[String])
+            )(using any[RequestHeader])
+          ).thenReturn(Future.successful(EnrolmentKey("HMRC-MTD-VAT~VRN~123456789")))
+          when(
+            mockEsConnector.getDelegatedGroupIdsFor(any[uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey])(using any[RequestHeader])
+          ).thenReturn(Future.successful(Set.empty[String]))
+
+          await(service.findClientDetails(
+            "HMRC-MTD-VAT",
+            "123456789",
+            true
+          )) shouldBe Right(
+            ClientDetailsResponse(
+              name = "",
+              status = None,
+              isOverseas = None,
+              knownFacts = Seq.empty,
+              knownFactType = None
+            )
+          )
+        }
+
+        "return the friendly name as the client name when the ignore flag is true and a friendly name exists" in {
+          when(mockClientDetailsConnector.getVatCustomerInfo(eqTo[String]("123456789"))(using any[RequestHeader])).thenReturn(
+            Future.successful(Left(ClientDetailsNotFound))
+          )
+          when(
+            mockValidationService.validateForEnrolmentKey(
+              eqTo("HMRC-MTD-VAT"),
+              eqTo("123456789"),
+              eqTo(Option.empty[String])
+            )(using any[RequestHeader])
+          ).thenReturn(Future.successful(EnrolmentKey("HMRC-MTD-VAT~VRN~123456789")))
+          when(
+            mockEsConnector.getDelegatedGroupIdsFor(any[uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey])(using any[RequestHeader])
+          ).thenReturn(Future.successful(Set("group1")))
+          when(mockEsConnector.getFriendlyNameFor(eqTo(EnrolmentKey("HMRC-MTD-VAT~VRN~123456789")), eqTo[String]("group1"))(using any[RequestHeader]))
+            .thenReturn(Future.successful(Some("Friendly Name")))
+
+          await(service.findClientDetails(
+            "HMRC-MTD-VAT",
+            "123456789",
+            true
+          )) shouldBe Right(
+            ClientDetailsResponse(
+              name = "Friendly Name",
+              status = None,
+              isOverseas = None,
+              knownFacts = Seq.empty,
+              knownFactType = None
+            )
+          )
         }
       }
     }

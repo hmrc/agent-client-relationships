@@ -69,12 +69,17 @@ with AuthActions {
   // scalastyle:off method.length cyclomatic.complexity
   def findClientDetails(
     service: String,
-    clientId: String
+    clientId: String,
+    ignoreMissingClientDetails: Boolean = false
   ): Action[AnyContent] = Action.async { request =>
     given play.api.mvc.RequestHeader = request
     withAuthorisedAsAgent { arn =>
       clientDetailsService
-        .findClientDetails(service, clientId)
+        .findClientDetails(
+          service,
+          clientId,
+          ignoreMissingClientDetails
+        )
         .flatMap {
           case Right(clientDetails) =>
             val refinedService = refineService(clientDetails, service.toUpperCase(java.util.Locale.ROOT))
