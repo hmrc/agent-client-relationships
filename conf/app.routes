@@ -5,7 +5,7 @@ DELETE        /agent/:arn/terminate                                          @uk
 
 GET           /client/authorisations-relationships                           @uk.gov.hmrc.agentclientrelationships.controllers.ClientTaxAgentsDataController.findClientTaxAgentsData
 
-GET           /client/:service/details/:clientId                             @uk.gov.hmrc.agentclientrelationships.controllers.ClientDetailsController.findClientDetails(service: String, clientId: String)
+GET           /client/:service/details/:clientId                             @uk.gov.hmrc.agentclientrelationships.controllers.ClientDetailsController.findClientDetails(service: String, clientId: String, ignoreMissingClientDetails: Boolean ?= false)
 
 GET           /agent/agent-reference/uid/:uid/:normalizedAgentName           @uk.gov.hmrc.agentclientrelationships.controllers.InvitationLinkController.validateLink(uid: String, normalizedAgentName: String)
 GET           /agent/agent-link                                              @uk.gov.hmrc.agentclientrelationships.controllers.InvitationLinkController.createLink
