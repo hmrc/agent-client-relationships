@@ -92,6 +92,12 @@ extends RequestAwareLogging {
         .contains(ClientIdentifier(taxIdentifier).enrolmentId)
     ) {
       EitherT(hipConnector.getAllRelationships(taxIdentifier = taxIdentifier, activeOnly = activeOnly))
+        .map { relationships =>
+          if (appConfig.vatSupportingEnrolmentEnabled)
+            relationships
+          else
+            relationships.filterNot(_.authProfile.flatMap(appConfig.supportingEnrolmentsByAuthProfile.get).contains(Service.VatSupp.id))
+        }
         .leftFlatMap(recoverGetRelationships)
         .value
 

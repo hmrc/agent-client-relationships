@@ -123,16 +123,30 @@ class AppConfig @Inject() (
 
   val overseasItsaBlockPartialAuth: Boolean = servicesConfig.getBoolean("features.overseas-itsa-block-partial-auth")
 
-  val supportedServices: Seq[Service] = Service.supportedServices
+  val vatSupportingEnrolmentEnabled: Boolean = servicesConfig.getBoolean("features.vat-supporting-enrolment-enabled")
+
+  val supportingEnrolments: Map[String, String] =
+    Map(Service.MtdIt.id -> Service.MtdItSupp.id) ++
+      Option.when(vatSupportingEnrolmentEnabled)(Service.Vat.id -> Service.VatSupp.id)
+
+  val mainEnrolments: Map[String, String] = supportingEnrolments.map(_.swap)
+  val counterpartEnrolments: Map[String, String] = supportingEnrolments ++ mainEnrolments
+
+  val supportingEnrolmentAuthProfiles: Map[String, String] = Map(Service.MtdItSupp.id -> "ITSAS001", Service.VatSupp.id -> "VATCS001")
+
+  val supportingEnrolmentsByAuthProfile: Map[String, String] = supportingEnrolmentAuthProfiles.map(_.swap)
+
+  val supportedServices: Seq[Service] = Service.supportedServices.filter(service => service != Service.VatSupp || vatSupportingEnrolmentEnabled)
 
   // Note: Personal Income Record is not handled through agent-client-relationships for many of the endpoints
   val supportedServicesWithoutPir: Seq[Service] = supportedServices.filterNot(_ == Service.PersonalIncomeRecord)
 
-  val apiSupportedServices: Seq[Service] = Seq(
-    Service.MtdIt,
-    Service.MtdItSupp,
-    Service.Vat
-  )
+  val apiSupportedServices: Seq[Service] =
+    Seq(
+      Service.MtdIt,
+      Service.MtdItSupp,
+      Service.Vat
+    ) ++ Option.when(vatSupportingEnrolmentEnabled)(Service.VatSupp)
 
   val invitationsTtl: Long = config.get[Long]("mongodb.invitations.expireAfterDays")
 

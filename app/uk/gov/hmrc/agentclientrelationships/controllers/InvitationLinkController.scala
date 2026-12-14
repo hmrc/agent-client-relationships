@@ -33,8 +33,6 @@ import uk.gov.hmrc.agentclientrelationships.services.CheckRelationshipsService
 import uk.gov.hmrc.agentclientrelationships.services.InvitationLinkService
 import uk.gov.hmrc.agentclientrelationships.services.InvitationService
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.HMRCMTDIT
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.HMRCMTDITSUPP
 import uk.gov.hmrc.auth.core.AuthConnector
 import uk.gov.hmrc.play.bootstrap.backend.controller.BackendController
 
@@ -86,14 +84,11 @@ with AuthActions {
       agentReferenceService.createLink(arn).map(createLinkResponse => Ok(Json.toJson(createLinkResponse)))
     }
   }
-  // TODO: this is a duplicate of what's used in the ClientDetailsController - we really want centralised config
-  private val multiAgentServices: Map[String, String] = Map(HMRCMTDIT -> HMRCMTDITSUPP)
-
   private def servicesToSearchInvitationsFor(
     enrolments: Seq[EnrolmentKey],
     serviceKeys: Seq[String]
   ): Set[String] = {
-    val suppServices = serviceKeys.filter(multiAgentServices.contains).map(service => multiAgentServices(service))
+    val suppServices = serviceKeys.flatMap(appConfig.supportingEnrolments.get)
     (enrolments.map(_.service) ++ suppServices).map {
       case "HMRC-NI" | "HMRC-PT" if serviceKeys.contains("HMRC-MTD-IT") => "HMRC-MTD-IT"
       case "HMRC-NI" | "HMRC-PT" => "PERSONAL-INCOME-RECORD"

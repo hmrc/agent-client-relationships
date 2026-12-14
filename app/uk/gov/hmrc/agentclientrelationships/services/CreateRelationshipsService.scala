@@ -18,6 +18,7 @@ package uk.gov.hmrc.agentclientrelationships.services
 
 import org.apache.pekko.Done
 import play.api.mvc.RequestHeader
+import uk.gov.hmrc.agentclientrelationships.config.AppConfig
 import uk.gov.hmrc.agentclientrelationships.audit.AuditKeys.enrolmentDelegatedKey
 import uk.gov.hmrc.agentclientrelationships.audit.AuditKeys.etmpRelationshipCreatedKey
 import uk.gov.hmrc.agentclientrelationships.audit.AuditData
@@ -47,7 +48,8 @@ class CreateRelationshipsService @Inject() (
   auditService: AuditService,
   deleteRecordRepository: DeleteRecordRepository,
   agentUserService: AgentUserService,
-  agentUserClientDetailsConnector: AgentUserClientDetailsConnector
+  agentUserClientDetailsConnector: AgentUserClientDetailsConnector,
+  appConfig: AppConfig
 )(using ec: ExecutionContext)
 extends RequestAwareLogging {
 
@@ -238,7 +240,7 @@ extends RequestAwareLogging {
       for {
         _ <- updateEsSyncStatus(InProgress)
         _ <-
-          if (enrolmentKey.service == Service.HMRCMTDITSUPP)
+          if (appConfig.mainEnrolments.contains(enrolmentKey.service))
             Future.unit
           else
             deallocatePreviousRelationship(arn, enrolmentKey)

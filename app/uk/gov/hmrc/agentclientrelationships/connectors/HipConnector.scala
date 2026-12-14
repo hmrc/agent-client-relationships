@@ -33,7 +33,6 @@ import uk.gov.hmrc.agentclientrelationships.model.clientDetails.ErrorRetrievingC
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.itsa.ItsaBusinessDetails
 import uk.gov.hmrc.agentclientrelationships.model.stride.ClientRelationship
 import uk.gov.hmrc.agentclientrelationships.util.RequestSupport.given
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.HMRCMTDITSUPP
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.*
 import uk.gov.hmrc.domain.TaxIdentifier
 import uk.gov.hmrc.http.HttpReads.Implicits.*
@@ -159,10 +158,36 @@ extends RequestAwareLogging {
   def getAllRelationships(
     taxIdentifier: TaxIdentifier,
     activeOnly: Boolean
+  )(using request: RequestHeader): Future[Either[RelationshipFailureResponse, Seq[ClientRelationship]]] = getClientRelationships(
+    taxIdentifier,
+    activeOnly,
+    None
+  )
+
+  def hasActiveRelationship(
+    arn: Arn,
+    enrolmentKey: EnrolmentKey
+  )(using RequestHeader): Future[Boolean] = {
+    val profile = getAuthProfile(enrolmentKey.service)
+    getClientRelationships(
+      enrolmentKey.oneTaxIdentifier(),
+      activeOnly = true,
+      Some(profile)
+    ).map {
+      case Right(relationships) => relationships.exists(r => r.arn == arn && r.isActive && r.authProfile.forall(_ == profile))
+      case Left(RelationshipFailureResponse.RelationshipNotFound) => false
+      case Left(error) => throw new IllegalStateException(s"Could not verify counterpart relationship in HIP: $error")
+    }
+  }
+
+  private def getClientRelationships(
+    taxIdentifier: TaxIdentifier,
+    activeOnly: Boolean,
+    authProfile: Option[String]
   )(using request: RequestHeader): Future[Either[RelationshipFailureResponse, Seq[ClientRelationship]]] = {
     val url = relationshipHipUrl(
       taxIdentifier = taxIdentifier,
-      None,
+      authProfileOption = authProfile,
       activeOnly = activeOnly
     )
 
@@ -453,17 +478,9 @@ extends RequestAwareLogging {
         .as[JsObject]
     )
 
-  private def getAuthProfile(service: String): String =
-    service match {
-      case HMRCMTDITSUPP => "ITSAS001"
-      case _ => "ALL00001"
-    }
+  private def getAuthProfile(service: String): String = appConfig.supportingEnrolmentAuthProfiles.getOrElse(service, "ALL00001")
 
-  private def getIsExclusiveAgent(service: String): Boolean =
-    service match {
-      case HMRCMTDITSUPP => false
-      case _ => true
-    }
+  private def getIsExclusiveAgent(service: String): Boolean = !appConfig.supportingEnrolmentAuthProfiles.contains(service)
 
   private val includeIdTypeIfNeeded: EnrolmentKey => JsObject => JsObject =
     (enrolmentKey: EnrolmentKey) => { request =>

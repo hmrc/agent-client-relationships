@@ -227,18 +227,15 @@ with AuthActions {
         suppliedClientId
       ))
       _ <-
-        if (multiAgentServices.contains(service))
-          EitherT(getPendingInvitation(
-            arn,
-            multiAgentServicesOtherService(service),
-            suppliedClientId
-          ))
-        else
-          EitherT[
-            Future,
-            ApiFailureResponse,
-            Boolean
-          ](Future.successful(Right(false)))
+        appConfig.counterpartEnrolments.get(service) match {
+          case Some(counterpart) =>
+            EitherT(getPendingInvitation(
+              arn,
+              counterpart,
+              suppliedClientId
+            ))
+          case None => EitherT.rightT[Future, ApiFailureResponse](false)
+        }
 
     } yield false).value
 
@@ -297,10 +294,6 @@ with AuthActions {
 
   private val invitationExpiryDuration = appConfig.invitationExpiringDuration
 
-  private val multiAgentServices = Seq(HMRCMTDIT, HMRCMTDITSUPP)
-
   private val ItsaServices = Seq(HMRCMTDIT, HMRCMTDITSUPP)
-
-  private val multiAgentServicesOtherService: Map[String, String] = Map(HMRCMTDIT -> HMRCMTDITSUPP, HMRCMTDITSUPP -> HMRCMTDIT)
 
 }

@@ -19,6 +19,7 @@ package uk.gov.hmrc.agentclientrelationships.services
 import cats.data.EitherT
 import cats.implicits.*
 import play.api.mvc.RequestHeader
+import uk.gov.hmrc.agentclientrelationships.config.AppConfig
 import uk.gov.hmrc.agentclientrelationships.connectors.AgentFiRelationshipConnector
 import uk.gov.hmrc.agentclientrelationships.model.ActiveRelationship
 import uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey
@@ -26,8 +27,6 @@ import uk.gov.hmrc.agentclientrelationships.model.PartialAuthRelationship
 import uk.gov.hmrc.agentclientrelationships.model.Pending
 import uk.gov.hmrc.agentclientrelationships.model.RelationshipFailureResponse
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.*
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.HMRCMTDIT
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.HMRCMTDITSUPP
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdIt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.PersonalIncomeRecord
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Arn
@@ -53,7 +52,8 @@ class StrideClientDetailsService @Inject() (
   agentFiRelationshipConnector: AgentFiRelationshipConnector,
   partialAuthRepository: PartialAuthRepository,
   clientDetailsService: ClientDetailsService,
-  validationService: ValidationService
+  validationService: ValidationService,
+  appConfig: AppConfig
 )(using ec: ExecutionContext) {
 
   def getClientDetailsWithChecks(
@@ -61,11 +61,7 @@ class StrideClientDetailsService @Inject() (
   )(using request: RequestHeader): Future[Option[ClientDetailsStrideResponse]] = {
 
     val clientId: String = ek.oneTaxIdentifier().value
-    val services =
-      if (ek.service == HMRCMTDIT)
-        Seq(ek.service, HMRCMTDITSUPP)
-      else
-        Seq(ek.service)
+    val services = Seq(ek.service) ++ appConfig.supportingEnrolments.get(ek.service)
 
     for {
       invitations <- getNonSuspendedInvitations(clientId, services)

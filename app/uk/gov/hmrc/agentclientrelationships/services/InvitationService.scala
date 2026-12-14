@@ -77,7 +77,10 @@ extends RequestAwareLogging {
       for {
 
         suppliedClientId <- EitherT.fromEither[Future](createInvitationInputData.getSuppliedClientId)
-        service <- EitherT.fromEither[Future](createInvitationInputData.getService)
+        service <- EitherT.fromEither[Future](createInvitationInputData.getService.filterOrElse(
+          service => service != Service.VatSupp || appConfig.vatSupportingEnrolmentEnabled,
+          InvitationFailureResponse.UnsupportedService
+        ))
         clientType <- EitherT.fromEither[Future](createInvitationInputData.getClientType)
         agentRecord <- EitherT.right(agentRecordService.getAgentRecordWithChecks(arn))
         invitation <- EitherT(

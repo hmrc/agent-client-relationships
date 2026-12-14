@@ -21,6 +21,7 @@ import org.mongodb.scala.ObservableFuture
 import play.api.http.Status.INTERNAL_SERVER_ERROR
 import play.api.http.Status.NOT_FOUND
 import play.api.libs.json.Json
+import play.api.inject.guice.GuiceApplicationBuilder
 import play.api.test.FakeRequest
 import play.api.test.Helpers.await
 import play.api.test.Helpers.defaultAwaitTimeout
@@ -74,6 +75,13 @@ with MappingStubs {
   }
 
   ".findClientDetails" should {
+    "return 404 for a VAT supporting enrolment while the feature is disabled" in {
+      val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT-SUPP/details/101747641")
+      setupCommonStubs(request)
+
+      doGetRequest(request.uri).status shouldBe NOT_FOUND
+    }
+
     "return 200 status and the expected JSON body" when {
       "the service supports multiple agents" when {
         "there are no pending invitations or existing relationship and no mapping info or legacy relationship for SA" in {
@@ -618,6 +626,32 @@ with MappingStubs {
 
       val result = doGetRequest(request.uri)
       result.status shouldBe 401
+    }
+  }
+
+}
+
+class VatSupportingClientDetailsControllerISpec
+extends BaseISpec
+with ClientDetailsStub {
+
+  override protected def appBuilder: GuiceApplicationBuilder = super.appBuilder.configure("features.vat-supporting-enrolment-enabled" -> true)
+
+  "VAT client details" should {
+    "report an existing supporting relationship when queried with the main VAT service" in {
+      val arn = "XARN1234567"
+      val vrn = Vrn("101747641")
+      val request = FakeRequest("GET", s"/agent-client-relationships/client/${Vat.id}/details/${vrn.value}")
+      givenAuthorisedAsValidAgent(request, arn)
+      givenAuditConnector()
+      givenPrincipalGroupIdExistsFor(agentEnrolmentKey(Arn(arn)), "foo")
+      givenVatCustomerInfoExists(vrn.value)
+      givenDelegatedGroupIdsNotExistFor(EnrolmentKey(Vat, vrn))
+      givenDelegatedGroupIdsExistFor(EnrolmentKey(Service.VatSupp, vrn), Set("foo"))
+
+      val result = doGetRequest(request.uri)
+      result.status shouldBe 200
+      (result.json \ "hasExistingRelationshipFor").as[String] shouldBe Service.VatSupp.id
     }
   }
 

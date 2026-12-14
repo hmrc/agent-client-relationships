@@ -28,6 +28,7 @@ import uk.gov.hmrc.agentclientrelationships.model.clientDetails.KnownFactType.*
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.*
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.cgt.CgtSubscriptionDetails
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.vat.VatCustomerDetails
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdIt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdItSupp
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.*
@@ -104,9 +105,10 @@ extends RequestAwareLogging {
   def findClientDetails(
     service: String,
     clientId: String
-  )(using request: RequestHeader): Future[Either[ClientDetailsFailureResponse, ClientDetailsResponse]] =
-    service.toUpperCase match {
-      case "HMRC-MTD-IT" | "HMRC-MTD-IT-SUPP" => getItsaClientDetails(clientId)
+  )(using request: RequestHeader): Future[Either[ClientDetailsFailureResponse, ClientDetailsResponse]] = {
+    val serviceId = service.toUpperCase(java.util.Locale.ROOT)
+    appConfig.mainEnrolments.getOrElse(serviceId, serviceId) match {
+      case "HMRC-MTD-IT" => getItsaClientDetails(clientId)
       case "HMRC-MTD-VAT" => getVatClientDetails(clientId)
       case "HMRC-TERS-ORG" => getTrustClientDetails(Right(Utr(clientId)))
       case "HMRC-TERSNT-ORG" => getTrustClientDetails(Left(Urn(clientId)))
@@ -115,7 +117,9 @@ extends RequestAwareLogging {
       case "HMRC-PPT-ORG" => getPptClientDetails(clientId)
       case "HMRC-CBC-ORG" => getCbcClientDetails(clientId)
       case "HMRC-PILLAR2-ORG" => getPillar2ClientDetails(clientId)
+      case Service.HMRCMTDVATSUPP => Future.successful(Left(ClientDetailsNotFound))
     }
+  }
 
   private def makeItsaOverseasResponse(
     countryCodes: Seq[String],

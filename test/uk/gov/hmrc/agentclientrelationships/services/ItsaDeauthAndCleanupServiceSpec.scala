@@ -19,6 +19,7 @@ package uk.gov.hmrc.agentclientrelationships.services
 import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
+import org.mockito.Mockito.when
 import play.api.mvc.AnyContentAsEmpty
 import play.api.mvc.RequestHeader
 import play.api.test.FakeRequest
@@ -26,6 +27,7 @@ import play.api.test.Helpers.await
 import play.api.test.Helpers.defaultAwaitTimeout
 import uk.gov.hmrc.agentclientrelationships.audit.AuditData
 import uk.gov.hmrc.agentclientrelationships.auth.CurrentUser
+import uk.gov.hmrc.agentclientrelationships.connectors.HipConnector
 import uk.gov.hmrc.agentclientrelationships.mocks.*
 import uk.gov.hmrc.agentclientrelationships.model.*
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Arn
@@ -34,6 +36,7 @@ import uk.gov.hmrc.agentclientrelationships.model.identifiers.NinoWithoutSuffix
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdIt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdItSupp
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Vat
+import uk.gov.hmrc.agentclientrelationships.repository.DeleteRecordRepository
 import uk.gov.hmrc.agentclientrelationships.repository.InvitationsRepository.endedByClient
 import uk.gov.hmrc.agentclientrelationships.support.ResettingMockitoSugar
 import uk.gov.hmrc.agentclientrelationships.support.UnitSpec
@@ -55,11 +58,16 @@ with MockPartialAuthRepository
 with MockInvitationsRepository
 with MockAuditService {
 
+  private val deleteRecordRepository = mock[DeleteRecordRepository]
+  when(deleteRecordRepository.findBy(any[Arn], any[EnrolmentKey])).thenReturn(Future.successful(None))
+
   object TestService
   extends ItsaDeauthAndCleanupService(
     partialAuthRepository = mockPartialAuthRepository,
     checkRelationshipsService = mockCheckRelationshipsService,
     deleteRelationshipsService = mockDeleteRelationshipsService,
+    deleteRecordRepository = deleteRecordRepository,
+    hipConnector = mock[HipConnector],
     invitationsRepository = mockInvitationsRepository,
     auditService = mockAuditService
   )
