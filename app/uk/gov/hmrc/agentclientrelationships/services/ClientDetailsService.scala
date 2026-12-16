@@ -30,6 +30,7 @@ import uk.gov.hmrc.agentclientrelationships.model.clientDetails.KnownFactType.*
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.*
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.cgt.CgtSubscriptionDetails
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.vat.VatCustomerDetails
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdIt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdItSupp
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.*
@@ -111,33 +112,37 @@ extends RequestAwareLogging {
     clientId: String,
     ignoreMissingClientDetails: Boolean = false
   )(using request: RequestHeader): Future[Either[ClientDetailsFailureResponse, ClientDetailsResponse]] = {
-
-    (service.toUpperCase match {
-      case "HMRC-MTD-IT" | "HMRC-MTD-IT-SUPP" => getItsaClientDetails(clientId)
-      case "HMRC-MTD-VAT" => getVatClientDetails(clientId)
-      case "HMRC-TERS-ORG" => getTrustClientDetails(Right(Utr(clientId)))
-      case "HMRC-TERSNT-ORG" => getTrustClientDetails(Left(Urn(clientId)))
-      case "PERSONAL-INCOME-RECORD" => getIrvClientDetails(clientId)
-      case "HMRC-CGT-PD" => getCgtClientDetails(clientId)
-      case "HMRC-PPT-ORG" => getPptClientDetails(clientId)
-      case "HMRC-CBC-ORG" => getCbcClientDetails(clientId)
-      case "HMRC-PILLAR2-ORG" => getPillar2ClientDetails(clientId)
-    })
-      .flatMap {
-        case Left(_) if ignoreMissingClientDetails =>
-          getFriendlyName(service, clientId).map { maybeName =>
-            Right(
-              ClientDetailsResponse(
-                name = maybeName.getOrElse(""),
-                status = None,
-                isOverseas = None,
-                knownFacts = Seq.empty,
-                knownFactType = None
-              )
-            )
-          }
-        case result => Future.successful(result)
+    val serviceId = service.toUpperCase(java.util.Locale.ROOT)
+    val lookupService = appConfig.mainEnrolments.getOrElse(serviceId, serviceId)
+    val clientDetails =
+      lookupService match {
+        case "HMRC-MTD-IT" => getItsaClientDetails(clientId)
+        case "HMRC-MTD-VAT" => getVatClientDetails(clientId)
+        case "HMRC-TERS-ORG" => getTrustClientDetails(Right(Utr(clientId)))
+        case "HMRC-TERSNT-ORG" => getTrustClientDetails(Left(Urn(clientId)))
+        case "PERSONAL-INCOME-RECORD" => getIrvClientDetails(clientId)
+        case "HMRC-CGT-PD" => getCgtClientDetails(clientId)
+        case "HMRC-PPT-ORG" => getPptClientDetails(clientId)
+        case "HMRC-CBC-ORG" => getCbcClientDetails(clientId)
+        case "HMRC-PILLAR2-ORG" => getPillar2ClientDetails(clientId)
+        case Service.HMRCMTDVATSUPP => Future.successful(Left(ClientDetailsNotFound))
       }
+
+    clientDetails.flatMap {
+      case Left(_) if ignoreMissingClientDetails && lookupService != Service.HMRCMTDVATSUPP =>
+        getFriendlyName(serviceId, clientId).map { maybeName =>
+          Right(
+            ClientDetailsResponse(
+              name = maybeName.getOrElse(""),
+              status = None,
+              isOverseas = None,
+              knownFacts = Seq.empty,
+              knownFactType = None
+            )
+          )
+        }
+      case result => Future.successful(result)
+    }
   }
 
   private def getFriendlyName(

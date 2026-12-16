@@ -30,6 +30,8 @@ import uk.gov.hmrc.agentclientrelationships.model
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.ClientIdType
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.ClientIdentifier
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Vrn
+import uk.gov.hmrc.agentclientrelationships.model.invitation.ApiFailureResponse
 import uk.gov.hmrc.agentclientrelationships.model.invitation.InvitationFailureResponse.NoPendingInvitation
 import uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey
 import uk.gov.hmrc.agentclientrelationships.model.Invitation
@@ -71,8 +73,21 @@ with RequestAwareLogging {
     invitationService
       .findInvitation(invitationId)
       .flatMap {
-        case Some(invitation) =>
+        case Some(invitation) if invitation.service == Service.VatSupp.id && !appConfig.vatSupportingEnrolmentEnabled =>
+          authorisedUser(
+            None,
+            Vrn(invitation.suppliedClientId),
+            strideRoles
+          ) { _ =>
+            Future.successful(
+              if (invitation.status == model.Accepted)
+                NoContent
+              else
+                ApiFailureResponse.UnsupportedService.getResult
+            )
+          }
 
+        case Some(invitation) =>
           for {
             enrolment <- validationService.validateForEnrolmentKey(
               invitation.service,

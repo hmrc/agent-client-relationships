@@ -35,6 +35,7 @@ import uk.gov.hmrc.agentclientrelationships.model.identifiers.Identifier
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Vrn
 import uk.gov.hmrc.domain.*
 import play.api.mvc.RequestHeader
+import uk.gov.hmrc.agentclientrelationships.config.AppConfig
 import play.api.test.FakeRequest
 
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -94,7 +95,8 @@ with ResettingMockitoSugar {
             mockHipConnector,
             gs,
             mockPartialAuthRepo,
-            mockAgentFiConnector
+            mockAgentFiConnector,
+            mock[AppConfig]
           )
         crs
           .checkForRelationship(
@@ -130,7 +132,8 @@ with ResettingMockitoSugar {
             mockHipConnector,
             gs,
             mockPartialAuthRepo,
-            mockAgentFiConnector
+            mockAgentFiConnector,
+            mock[AppConfig]
           )
         crs
           .checkForRelationship(
@@ -166,7 +169,8 @@ with ResettingMockitoSugar {
             mockHipConnector,
             gs,
             mockPartialAuthRepo,
-            mockAgentFiConnector
+            mockAgentFiConnector,
+            mock[AppConfig]
           )
         crs
           .checkForRelationship(
@@ -212,7 +216,8 @@ with ResettingMockitoSugar {
             mockHipConnector,
             gs,
             mockPartialAuthRepo,
-            mockAgentFiConnector
+            mockAgentFiConnector,
+            mock[AppConfig]
           )
         crs
           .checkForRelationship(
@@ -244,7 +249,8 @@ with ResettingMockitoSugar {
             mockHipConnector,
             gs,
             mockPartialAuthRepo,
-            mockAgentFiConnector
+            mockAgentFiConnector,
+            mock[AppConfig]
           )
         relationshipsService
           .checkForRelationship(
@@ -280,7 +286,8 @@ with ResettingMockitoSugar {
             mockHipConnector,
             gs,
             mockPartialAuthRepo,
-            mockAgentFiConnector
+            mockAgentFiConnector,
+            mock[AppConfig]
           )
         crs
           .checkForRelationship(
@@ -315,7 +322,8 @@ with ResettingMockitoSugar {
             mockHipConnector,
             gs,
             mockPartialAuthRepo,
-            mockAgentFiConnector
+            mockAgentFiConnector,
+            mock[AppConfig]
           )
         crs
           .checkForRelationship(
@@ -347,7 +355,8 @@ with ResettingMockitoSugar {
             mockHipConnector,
             gs,
             mockPartialAuthRepo,
-            mockAgentFiConnector
+            mockAgentFiConnector,
+            mock[AppConfig]
           )
         relationshipsService
           .checkForRelationship(

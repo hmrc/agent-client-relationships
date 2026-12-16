@@ -157,7 +157,8 @@ with ResettingMockitoSugar {
         auditService,
         deleteRecordRepository,
         agentUserService,
-        aucdConnector
+        aucdConnector,
+        appConfig
       ),
       partialAuthRepository,
       invitationsRepository,
@@ -559,7 +560,8 @@ with ResettingMockitoSugar {
             auditService,
             deleteRecordRepository,
             agentUserService,
-            aucdConnector
+            aucdConnector,
+            appConfig
           ),
           partialAuthRepository,
           invitationsRepository,
@@ -604,7 +606,8 @@ with ResettingMockitoSugar {
             auditService,
             deleteRecordRepository,
             agentUserService,
-            aucdConnector
+            aucdConnector,
+            appConfig
           ),
           partialAuthRepository,
           invitationsRepository,

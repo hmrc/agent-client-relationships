@@ -32,6 +32,7 @@ import uk.gov.hmrc.agentclientrelationships.model.identifiers.Arn
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Enrolment
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.NinoWithoutSuffix
 import play.api.mvc.RequestHeader
+import uk.gov.hmrc.agentclientrelationships.config.AppConfig
 
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -46,7 +47,8 @@ class CheckRelationshipsService @Inject() (
   hipConnector: HipConnector,
   groupSearch: UsersGroupsSearchConnector,
   partialAuthRepository: PartialAuthRepository,
-  agentFiRelationshipConnector: AgentFiRelationshipConnector
+  agentFiRelationshipConnector: AgentFiRelationshipConnector,
+  appConfig: AppConfig
 )(using executionContext: ExecutionContext)
 extends RequestAwareLogging {
 
@@ -181,10 +183,7 @@ extends RequestAwareLogging {
         getArnForDelegatedEnrolmentKey(
           LocalEnrolmentKey(
             enrolmentKey(
-              if (invitation.service == HMRCMTDITSUPP)
-                HMRCMTDIT
-              else
-                invitation.service,
+              appConfig.mainEnrolments.getOrElse(invitation.service, invitation.service),
               invitation.suppliedClientId
             )
           )

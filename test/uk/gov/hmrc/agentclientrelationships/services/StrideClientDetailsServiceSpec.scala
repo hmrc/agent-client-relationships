@@ -21,6 +21,7 @@ import play.api.test.FakeRequest
 import play.api.test.Helpers.await
 import play.api.test.Helpers.defaultAwaitTimeout
 import uk.gov.hmrc.agentclientrelationships.mocks.*
+import uk.gov.hmrc.agentclientrelationships.config.AppConfig
 import uk.gov.hmrc.agentclientrelationships.model.RelationshipFailureResponse.ErrorRetrievingAgentDetails
 import uk.gov.hmrc.agentclientrelationships.model.RelationshipFailureResponse.ErrorRetrievingRelationship
 import uk.gov.hmrc.agentclientrelationships.model.RelationshipFailureResponse.RelationshipNotFound
@@ -68,6 +69,9 @@ with MockPartialAuthRepository
 with MockInvitationsRepository
 with MockValidationService {
 
+  private val appConfig = mock[AppConfig]
+  org.mockito.Mockito.when(appConfig.supportingEnrolments).thenReturn(Map("HMRC-MTD-IT" -> "HMRC-MTD-IT-SUPP"))
+
   object TestService
   extends StrideClientDetailsService(
     invitationsRepository = mockInvitationsRepository,
@@ -76,7 +80,8 @@ with MockValidationService {
     clientDetailsService = mockClientDetailsService,
     agentRecordService = mockAgentRecordService,
     findRelationshipsService = mockFindRelationshipService,
-    validationService = mockValidationService
+    validationService = mockValidationService,
+    appConfig = appConfig
   )
 
   val testArn: Arn = Arn("ARN1234567890")

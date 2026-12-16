@@ -63,8 +63,15 @@ with AuthActions {
     given play.api.mvc.RequestHeader = request
     withAuthorisedAsClientWithNino {
       (authResponse: EnrolmentsWithNino) =>
-        val services: Seq[String] = authResponse.getIdentifierMap(supportedServices).keys.toSeq.map(_.id)
-        val identifiers: Seq[String] = authResponse.getIdentifierMap(supportedServices).values.toSeq.map(_.value)
+        val enrolledIdentifiers = authResponse.getIdentifierMap(supportedServices)
+        val supportingIdentifiers =
+          for {
+            (service, identifier) <- enrolledIdentifiers
+            supportingService <- appConfig.supportingEnrolments.get(service.id).flatMap(Service.findById)
+          } yield supportingService -> identifier
+        val relationshipIdentifiers = supportingIdentifiers ++ enrolledIdentifiers
+        val services = relationshipIdentifiers.keys.toSeq.map(_.id)
+        val identifiers = relationshipIdentifiers.values.toSeq.map(_.value).distinct
         for {
           invitations <- invitationsService.findNonSuspendedClientInvitations(services, identifiers)
           partialAuthRecords <-
@@ -87,9 +94,9 @@ with AuthActions {
               Future.successful(true)
             }
             else {
-              customerStatusExistingRelationshipsCache(toCacheKey(authResponse.getIdentifierMap(supportedServices))) {
+              customerStatusExistingRelationshipsCache(toCacheKey(relationshipIdentifiers)) {
                 findRelationshipsService
-                  .getActiveRelationshipsForClient(authResponse.getIdentifierMap(supportedServices))
+                  .getActiveRelationshipsForClient(relationshipIdentifiers)
                   .map(_.nonEmpty)
               }
             }

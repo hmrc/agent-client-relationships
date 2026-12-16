@@ -17,6 +17,7 @@
 package uk.gov.hmrc.agentclientrelationships.services
 
 import play.api.mvc.RequestHeader
+import uk.gov.hmrc.agentclientrelationships.connectors.HipConnector
 import uk.gov.hmrc.agentclientrelationships.audit.AuditKeys.agentRoleChange
 import uk.gov.hmrc.agentclientrelationships.audit.AuditKeys.howPartialAuthTerminatedKey
 import uk.gov.hmrc.agentclientrelationships.audit.AuditKeys.howRelationshipTerminatedKey
@@ -28,11 +29,15 @@ import uk.gov.hmrc.agentclientrelationships.model.identifiers.Arn
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.MtdItId
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.NinoWithoutSuffix
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Vrn
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.HMRCMTDIT
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.HMRCMTDITSUPP
+import uk.gov.hmrc.agentclientrelationships.repository.DeleteRecordRepository
 import uk.gov.hmrc.agentclientrelationships.repository.InvitationsRepository.endedByClient
 import uk.gov.hmrc.agentclientrelationships.repository.InvitationsRepository
 import uk.gov.hmrc.agentclientrelationships.repository.PartialAuthRepository
+
+import uk.gov.hmrc.domain.TaxIdentifier
 
 import java.time.Instant
 import javax.inject.Inject
@@ -46,6 +51,8 @@ class ItsaDeauthAndCleanupService @Inject() (
   partialAuthRepository: PartialAuthRepository,
   checkRelationshipsService: CheckRelationshipsService,
   deleteRelationshipsService: DeleteRelationshipsService,
+  deleteRecordRepository: DeleteRecordRepository,
+  hipConnector: HipConnector,
   invitationsRepository: InvitationsRepository,
   auditService: AuditService
 )(using ec: ExecutionContext) {
@@ -89,23 +96,11 @@ class ItsaDeauthAndCleanupService @Inject() (
           // Attempt to remove existing itsa relationship
           itsa <-
             optMtdItId.fold(Future.successful(false)) { mtdItId =>
-              checkRelationshipsService
-                .checkForRelationshipAgencyLevel(Arn(arn), EnrolmentKey(serviceToCheck, MtdItId(mtdItId)))
-                .flatMap {
-                  case (true, _) =>
-                    given auditData: AuditData = new AuditData()
-                    auditData.set(howRelationshipTerminatedKey, agentRoleChange)
-                    deleteRelationshipsService
-                      .deleteRelationship(
-                        arn = Arn(arn),
-                        enrolmentKey = EnrolmentKey(serviceToCheck, MtdItId(mtdItId)),
-                        suppliedClientId = NinoWithoutSuffix(nino),
-                        affinityGroup = currentUser.affinityGroup,
-                        backfillCopyRecord = false
-                      )
-                      .map(_ => true)
-                  case _ => Future.successful(false)
-                }
+              deleteFullRelationship(
+                Arn(arn),
+                EnrolmentKey(serviceToCheck, MtdItId(mtdItId)),
+                NinoWithoutSuffix(nino)
+              ).map(_.getOrElse(false))
             }
           // Clean up accepted invitations
           _ <- Future.successful(
@@ -120,6 +115,39 @@ class ItsaDeauthAndCleanupService @Inject() (
           )
         } yield altItsa || itsa
       case _ => Future.successful(false)
+    }
+
+  private[services] def deleteFullRelationship(
+    arn: Arn,
+    enrolmentKey: EnrolmentKey,
+    suppliedClientId: TaxIdentifier
+  )(using
+    request: RequestHeader,
+    currentUser: CurrentUser
+  ): Future[Option[Boolean]] = checkRelationshipsService
+    .checkForRelationshipAgencyLevel(arn, enrolmentKey)
+    .flatMap {
+      case (true, _) => Future.successful(true)
+      case _ =>
+        deleteRecordRepository.findBy(arn, enrolmentKey).flatMap {
+          case Some(_) => Future.successful(true)
+          case None if suppliedClientId.isInstanceOf[Vrn] => hipConnector.hasActiveRelationship(arn, enrolmentKey)
+          case None => Future.successful(false)
+        }
+    }
+    .flatMap {
+      case true =>
+        given auditData: AuditData = new AuditData()
+        auditData.set(howRelationshipTerminatedKey, agentRoleChange)
+        deleteRelationshipsService
+          .deleteRelationship(
+            arn = arn,
+            enrolmentKey = enrolmentKey,
+            suppliedClientId = suppliedClientId,
+            affinityGroup = currentUser.affinityGroup,
+            backfillCopyRecord = false
+          )
+      case false => Future.successful(Some(false))
     }
 
 }

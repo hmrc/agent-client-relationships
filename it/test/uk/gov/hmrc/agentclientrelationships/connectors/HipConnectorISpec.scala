@@ -35,6 +35,7 @@ import uk.gov.hmrc.agentclientrelationships.model.clientDetails.ClientDetailsNot
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.ErrorRetrievingClientDetails
 import uk.gov.hmrc.agentclientrelationships.model.clientDetails.itsa.ItsaBusinessDetails
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Cbc
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.VatSupp
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdIt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Pillar2
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Ppt
@@ -78,6 +79,7 @@ with DataStreamStub {
     "auditing.consumer.baseUri.host" -> wireMockHost,
     "auditing.consumer.baseUri.port" -> wireMockPort,
     "features.copy-relationship.mtd-it" -> true,
+    "features.vat-supporting-enrolment-enabled" -> true,
     "features.recovery-enable" -> false,
     "agent.cache.expires" -> "1 millis",
     "agent.cache.enabled" -> false,
@@ -201,6 +203,31 @@ with DataStreamStub {
                |"relationshipType" : "ZA01",
                |"authProfile" : "ALL00001"
                |}""".stripMargin,
+            true,
+            true
+          )
+        )
+      )
+    }
+
+    "create a non-exclusive VAT supporting relationship using the supporting profile" in {
+      val arn = Arn("someArn")
+      givenAgentCanBeAllocated(vrn, arn)
+      givenAuditConnector()
+
+      await(hipConnector.createAgentRelationship(EnrolmentKey(VatSupp, vrn), arn))
+
+      verify(
+        1,
+        postRequestedFor(urlPathEqualTo("/etmp/RESTAdapter/rosm/agent-relationship")).withRequestBody(
+          equalToJson(
+            """{
+              |"regime": "VATC",
+              |"idType": "VRN",
+              |"relationshipType": "ZA01",
+              |"authProfile": "VATCS001",
+              |"isExclusiveAgent": false
+              |}""".stripMargin,
             true,
             true
           )

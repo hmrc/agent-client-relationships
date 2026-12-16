@@ -275,15 +275,10 @@ class ClientTaxAgentsDataService @Inject() (
             findRelationshipsService.getAllRelationshipsForClient(taxIdentifier = taxIdentifier, activeOnly = false)
           )
         } yield relationshipsWithAuthProfile.map { cr =>
-          val adjustedService =
-            cr.authProfile match {
-              case Some(authProfile) =>
-                if (authProfile == "ITSAS001")
-                  Service.MtdItSupp
-                else
-                  service
-              case None => service
-            }
+          val adjustedService = cr.authProfile
+            .flatMap(appConfig.supportingEnrolmentsByAuthProfile.get)
+            .flatMap(Service.findById)
+            .getOrElse(service)
 
           ClientAuthorisationForTaxId(
             cr.arn,
@@ -374,7 +369,7 @@ class ClientTaxAgentsDataService @Inject() (
   ] =
     for {
       invitations <- EitherT.right[RelationshipFailureResponse](invitationsRepository.findAllBy(clientIds = clientIds))
-    } yield invitations
+    } yield invitations.filter(invitation => invitation.service != Service.VatSupp.id || appConfig.vatSupportingEnrolmentEnabled)
 
   private def getAgentDataForInvitation(invitations: Seq[Invitation])(using
     request: RequestHeader,

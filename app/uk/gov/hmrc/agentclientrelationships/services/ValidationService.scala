@@ -46,11 +46,27 @@ extends RequestAwareLogging {
     serviceKey: String,
     clientId: String,
     clientType: Option[String] = None
-  )(using rh: RequestHeader): Future[EnrolmentKey] = validateForEnrolmentKeyEither(
+  )(using rh: RequestHeader): Future[EnrolmentKey] = requireEnrolmentKey(validateForEnrolmentKeyEither(
     serviceKey,
     clientId,
     clientType
-  ).map {
+  ))
+
+  def validateForRemoval(
+    serviceKey: String,
+    clientId: String
+  )(using RequestHeader): Future[EnrolmentKey] =
+    // A relationship created before rollback must still be removable.
+    if (serviceKey == Service.VatSupp.id)
+      requireEnrolmentKey(validateSupportedServiceForEnrolmentKey(
+        serviceKey,
+        clientId,
+        None
+      ))
+    else
+      validateForEnrolmentKey(serviceKey, clientId)
+
+  private def requireEnrolmentKey(result: Future[Either[String, EnrolmentKey]]): Future[EnrolmentKey] = result.map {
     case Right(enrolmentKey) => enrolmentKey
     case Left(errorMessage) => throw new IllegalArgumentException(s"Failed to build enrolment key because: $errorMessage")
   }
@@ -119,9 +135,20 @@ extends RequestAwareLogging {
     service.fold {
       (taxIdentifier, authProfile, relationshipSource) match {
         case (NinoWithoutSuffix(_), Some("ALL00001"), HipOrIfApi) => Future.successful(Right(Service.MtdIt))
-        case (NinoWithoutSuffix(_), Some("ITSAS001"), HipOrIfApi) => Future.successful(Right(Service.MtdItSupp))
+        case (NinoWithoutSuffix(_), Some(profile), HipOrIfApi)
+            if appConfig.supportingEnrolmentsByAuthProfile.get(profile).contains(Service.MtdItSupp.id) =>
+          Future.successful(Right(Service.MtdItSupp))
         case (NinoWithoutSuffix(_), None, HipOrIfApi) => Future.successful(Right(Service.MtdIt))
         case (NinoWithoutSuffix(_), _, AfrRelationshipRepo) => Future.successful(Right(Service.PersonalIncomeRecord))
+        case (Vrn(_), Some(profile), HipOrIfApi)
+            if appConfig.supportingEnrolmentsByAuthProfile.get(profile).contains(Service.VatSupp.id) =>
+          Future.successful(
+            Either.cond(
+              appConfig.vatSupportingEnrolmentEnabled,
+              Service.VatSupp,
+              RelationshipFailureResponse.TaxIdentifierError
+            )
+          )
         case (Vrn(_), _, _) => Future.successful(Right(Service.Vat))
         case (Utr(_), _, _) => Future.successful(Right(Service.Trust))
         case (CgtRef(_), _, _) => Future.successful(Right(Service.CapitalGains))

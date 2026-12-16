@@ -66,8 +66,6 @@ with AuthActions {
       case service => service
     }
 
-  private val multiAgentServices: Map[String, String] = Map(HMRCMTDIT -> HMRCMTDITSUPP)
-
   // scalastyle:off method.length cyclomatic.complexity
   def findClientDetails(
     service: String,
@@ -84,7 +82,7 @@ with AuthActions {
         )
         .flatMap {
           case Right(clientDetails) =>
-            val refinedService = refineService(clientDetails, service)
+            val refinedService = refineService(clientDetails, service.toUpperCase(java.util.Locale.ROOT))
             val clientIdType = Service(refinedService).supportedSuppliedClientIdType.enrolmentId
             for {
               pendingInvitationMain <- pendingInvitation(
@@ -93,7 +91,7 @@ with AuthActions {
                 clientId
               )
               pendingInvitationSupp <-
-                multiAgentServices.get(refinedService).fold(Future.successful(false))(
+                appConfig.supportingEnrolments.get(refinedService).fold(Future.successful(false))(
                   pendingInvitation(
                     arn,
                     _,
@@ -107,7 +105,7 @@ with AuthActions {
                 clientId
               )
               (currentRelationshipSupp, _, _) <-
-                multiAgentServices.get(refinedService).fold(Future.successful((Option.empty[String], false, false)))(
+                appConfig.supportingEnrolments.get(refinedService).fold(Future.successful((Option.empty[String], false, false)))(
                   existingRelationship(
                     arn,
                     _,
