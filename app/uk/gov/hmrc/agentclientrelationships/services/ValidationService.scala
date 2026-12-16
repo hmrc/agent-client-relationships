@@ -46,27 +46,11 @@ extends RequestAwareLogging {
     serviceKey: String,
     clientId: String,
     clientType: Option[String] = None
-  )(using rh: RequestHeader): Future[EnrolmentKey] = requireEnrolmentKey(validateForEnrolmentKeyEither(
+  )(using rh: RequestHeader): Future[EnrolmentKey] = validateForEnrolmentKeyEither(
     serviceKey,
     clientId,
     clientType
-  ))
-
-  def validateForRemoval(
-    serviceKey: String,
-    clientId: String
-  )(using RequestHeader): Future[EnrolmentKey] =
-    // A relationship created before rollback must still be removable.
-    if (serviceKey == Service.VatSupp.id)
-      requireEnrolmentKey(validateSupportedServiceForEnrolmentKey(
-        serviceKey,
-        clientId,
-        None
-      ))
-    else
-      validateForEnrolmentKey(serviceKey, clientId)
-
-  private def requireEnrolmentKey(result: Future[Either[String, EnrolmentKey]]): Future[EnrolmentKey] = result.map {
+  ).map {
     case Right(enrolmentKey) => enrolmentKey
     case Left(errorMessage) => throw new IllegalArgumentException(s"Failed to build enrolment key because: $errorMessage")
   }
