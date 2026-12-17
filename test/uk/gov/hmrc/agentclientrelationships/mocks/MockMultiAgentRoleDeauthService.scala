@@ -17,33 +17,34 @@
 package uk.gov.hmrc.agentclientrelationships.mocks
 
 import org.mockito.ArgumentMatchers.any
-import org.mockito.ArgumentMatchers.{eq => eqs}
+import org.mockito.ArgumentMatchers.eq as eqs
 import org.mockito.Mockito.when
 import org.mockito.stubbing.OngoingStubbing
 import uk.gov.hmrc.agentclientrelationships.auth.CurrentUser
-import uk.gov.hmrc.agentclientrelationships.services.ItsaDeauthAndCleanupService
+import uk.gov.hmrc.agentclientrelationships.services.MultiAgentRoleDeauthService
 import uk.gov.hmrc.agentclientrelationships.support.ResettingMockitoSugar
 import play.api.mvc.RequestHeader
+import uk.gov.hmrc.domain.TaxIdentifier
 
 import java.time.Instant
 import scala.concurrent.Future
 
-trait MockItsaDeauthAndCleanupService {
+trait MockMultiAgentRoleDeauthService {
   this: ResettingMockitoSugar =>
 
-  val mockItsaDeauthAndCleanupService: ItsaDeauthAndCleanupService = resettingMock[ItsaDeauthAndCleanupService]
+  val mockMultiAgentRoleDeauthService: MultiAgentRoleDeauthService = resettingMock[MultiAgentRoleDeauthService]
 
   def mockDeleteSameAgentRelationship(
     service: String,
     arn: String,
-    mtdItId: Option[String],
-    nino: String
+    clientId: TaxIdentifier,
+    suppliedClientId: String
   )(response: Future[Boolean]): OngoingStubbing[Future[Boolean]] = when(
-    mockItsaDeauthAndCleanupService.deleteSameAgentRelationship(
+    mockMultiAgentRoleDeauthService.deleteSameAgentRelationship(
       eqs(service),
       eqs(arn),
-      eqs(mtdItId),
-      eqs(nino),
+      eqs(clientId),
+      eqs(suppliedClientId),
       any[Instant]
     )(using any[RequestHeader], any[CurrentUser])
   ).thenReturn(response)

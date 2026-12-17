@@ -79,7 +79,6 @@ with DataStreamStub {
     "auditing.consumer.baseUri.host" -> wireMockHost,
     "auditing.consumer.baseUri.port" -> wireMockPort,
     "features.copy-relationship.mtd-it" -> true,
-    "features.vat-supporting-enrolment-enabled" -> true,
     "features.recovery-enable" -> false,
     "agent.cache.expires" -> "1 millis",
     "agent.cache.enabled" -> false,

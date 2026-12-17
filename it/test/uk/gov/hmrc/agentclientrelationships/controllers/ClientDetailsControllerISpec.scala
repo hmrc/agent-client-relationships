@@ -17,11 +17,9 @@
 package uk.gov.hmrc.agentclientrelationships.controllers
 
 import org.mongodb.scala.ObservableFuture
-
 import play.api.http.Status.INTERNAL_SERVER_ERROR
 import play.api.http.Status.NOT_FOUND
 import play.api.libs.json.Json
-import play.api.inject.guice.GuiceApplicationBuilder
 import play.api.test.FakeRequest
 import play.api.test.Helpers.await
 import play.api.test.Helpers.defaultAwaitTimeout
@@ -29,6 +27,7 @@ import uk.gov.hmrc.agentclientrelationships.config.AppConfig
 import uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdIt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdItSupp
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Ppt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Vat
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.*
 import uk.gov.hmrc.agentclientrelationships.repository.InvitationsRepository
@@ -84,6 +83,21 @@ with MappingStubs {
 
     "return 200 status and the expected JSON body" when {
       "the service supports multiple agents" when {
+        "there is an existing vat supporting relationship" in {
+          val arn = "XARN1234567"
+          val vrn = Vrn("101747641")
+          val request = FakeRequest("GET", s"/agent-client-relationships/client/${Vat.id}/details/${vrn.value}")
+          givenAuthorisedAsValidAgent(request, arn)
+          givenAuditConnector()
+          givenPrincipalGroupIdExistsFor(agentEnrolmentKey(Arn(arn)), "foo")
+          givenVatCustomerInfoExists(vrn.value)
+          givenDelegatedGroupIdsNotExistFor(EnrolmentKey(Vat, vrn))
+          givenDelegatedGroupIdsExistFor(EnrolmentKey(Service.VatSupp, vrn), Set("foo"))
+
+          val result = doGetRequest(request.uri)
+          result.status shouldBe 200
+          (result.json \ "hasExistingRelationshipFor").as[String] shouldBe Service.VatSupp.id
+        }
         "there are no pending invitations or existing relationship and no mapping info or legacy relationship for SA" in {
           val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-IT/details/AA000001")
           setupCommonStubs(request)
@@ -458,10 +472,10 @@ with MappingStubs {
       "the service does not support multiple agents" when {
 
         "there are no pending invitations or existing relationship" in {
-          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT/details/101747641")
+          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-PPT-ORG/details/XAPPT0004567890")
           setupCommonStubs(request)
-          givenVatCustomerInfoExists("101747641")
-          givenDelegatedGroupIdsNotExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")))
+          givenPptDetailsExist("XAPPT0004567890")
+          givenDelegatedGroupIdsNotExistFor(EnrolmentKey("HMRC-PPT-ORG", PptRef("XAPPT0004567890")))
 
           val result = doGetRequest(request.uri)
           result.status shouldBe 200
@@ -475,15 +489,15 @@ with MappingStubs {
         }
 
         "there is a pending invitation" in {
-          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT/details/101747641")
+          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-PPT-ORG/details/XAPPT0004567890")
           setupCommonStubs(request)
-          givenVatCustomerInfoExists("101747641")
-          givenDelegatedGroupIdsNotExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")))
+          givenPptDetailsExist("XAPPT0004567890")
+          givenDelegatedGroupIdsNotExistFor(EnrolmentKey("HMRC-PPT-ORG", PptRef("XAPPT0004567890")))
           await(
             invitationsRepo.create(
               "XARN1234567",
-              Vat,
-              Vrn("101747641"),
+              Ppt,
+              PptRef("XAPPT0004567890"),
               "My Name",
               "testAgentName",
               "agent@email.com",
@@ -504,10 +518,10 @@ with MappingStubs {
         }
 
         "there is an existing relationship" in {
-          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT/details/101747641")
+          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-PPT-ORG/details/XAPPT0004567890")
           setupCommonStubs(request)
-          givenVatCustomerInfoExists("101747641")
-          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
+          givenPptDetailsExist("XAPPT0004567890")
+          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-PPT-ORG", PptRef("XAPPT0004567890")), Set("foo"))
 
           val result = doGetRequest(request.uri)
           result.status shouldBe 200
@@ -516,18 +530,18 @@ with MappingStubs {
             "knownFacts" -> Json.arr("2020-01-01"),
             "knownFactType" -> "Date",
             "hasPendingInvitation" -> false,
-            "hasExistingRelationshipFor" -> "HMRC-MTD-VAT",
+            "hasExistingRelationshipFor" -> "HMRC-PPT-ORG",
             "isMissingEacdKnownFacts" -> false
           )
         }
 
         "there is no record of the client but the ignore flag is set to true" in {
-          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT/details/101747641?ignoreMissingClientDetails=true")
+          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-PPT-ORG/details/XAPPT0004567890?ignoreMissingClientDetails=true")
           setupCommonStubs(request)
-          givenVatCustomerInfoError("101747641", NOT_FOUND)
-          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
+          givenPptDetailsError("XAPPT0004567890", NOT_FOUND)
+          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-PPT-ORG", PptRef("XAPPT0004567890")), Set("foo"))
           givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
-            EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")),
+            EnrolmentKey("HMRC-PPT-ORG", PptRef("XAPPT0004567890")),
             "foo",
             "My Agency"
           )
@@ -538,18 +552,18 @@ with MappingStubs {
             "name" -> "My Agency",
             "knownFacts" -> Json.arr(),
             "hasPendingInvitation" -> false,
-            "hasExistingRelationshipFor" -> "HMRC-MTD-VAT",
+            "hasExistingRelationshipFor" -> "HMRC-PPT-ORG",
             "isMissingEacdKnownFacts" -> false
           )
         }
 
         "exception raised when finding client details should still find friendly name from enrolment store" in {
-          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT/details/101747641?ignoreMissingClientDetails=true")
+          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-PPT-ORG/details/XAPPT0004567890?ignoreMissingClientDetails=true")
           setupCommonStubs(request)
-          givenVatCustomerInfoError("101747641", INTERNAL_SERVER_ERROR)
-          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
+          givenPptDetailsError("XAPPT0004567890", INTERNAL_SERVER_ERROR)
+          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-PPT-ORG", PptRef("XAPPT0004567890")), Set("foo"))
           givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
-            EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")),
+            EnrolmentKey("HMRC-PPT-ORG", PptRef("XAPPT0004567890")),
             "foo",
             "My Agency"
           )
@@ -560,18 +574,18 @@ with MappingStubs {
             "name" -> "My Agency",
             "knownFacts" -> Json.arr(),
             "hasPendingInvitation" -> false,
-            "hasExistingRelationshipFor" -> "HMRC-MTD-VAT",
+            "hasExistingRelationshipFor" -> "HMRC-PPT-ORG",
             "isMissingEacdKnownFacts" -> false
           )
         }
 
         "there is no record of the client but the ignore flag is set to false" in {
-          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT/details/101747641?ignoreMissingClientDetails=false")
+          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-PPT-ORG/details/XAPPT0004567890?ignoreMissingClientDetails=false")
           setupCommonStubs(request)
-          givenVatCustomerInfoError("101747641", NOT_FOUND)
-          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
+          givenPptDetailsError("XAPPT0004567890", NOT_FOUND)
+          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-PPT-ORG", PptRef("XAPPT0004567890")), Set("foo"))
           givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
-            EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")),
+            EnrolmentKey("HMRC-PPT-ORG", PptRef("XAPPT0004567890")),
             "foo",
             "My Agency"
           )
@@ -582,12 +596,12 @@ with MappingStubs {
         }
 
         "there is no record of the client but the ignore flag is not set" in {
-          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT/details/101747641")
+          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-PPT-ORG/details/XAPPT0004567890")
           setupCommonStubs(request)
-          givenVatCustomerInfoError("101747641", NOT_FOUND)
-          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
+          givenPptDetailsError("XAPPT0004567890", NOT_FOUND)
+          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-PPT-ORG", PptRef("XAPPT0004567890")), Set("foo"))
           givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
-            EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")),
+            EnrolmentKey("HMRC-PPT-ORG", PptRef("XAPPT0004567890")),
             "foo",
             "My Agency"
           )
@@ -625,15 +639,15 @@ with MappingStubs {
         }
 
         "there is both a pending invitation and an existing relationship" in {
-          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-MTD-VAT/details/101747641")
+          val request = FakeRequest("GET", "/agent-client-relationships/client/HMRC-PPT-ORG/details/XAPPT0004567890")
           setupCommonStubs(request)
-          givenVatCustomerInfoExists("101747641")
-          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-MTD-VAT", Vrn("101747641")), Set("foo"))
+          givenPptDetailsExist("XAPPT0004567890")
+          givenDelegatedGroupIdsExistFor(EnrolmentKey("HMRC-PPT-ORG", PptRef("XAPPT0004567890")), Set("foo"))
           await(
             invitationsRepo.create(
               "XARN1234567",
-              Vat,
-              Vrn("101747641"),
+              Ppt,
+              PptRef("XAPPT0004567890"),
               "My Name",
               "testAgentName",
               "agent@email.com",
@@ -649,7 +663,7 @@ with MappingStubs {
             "knownFacts" -> Json.arr("2020-01-01"),
             "knownFactType" -> "Date",
             "hasPendingInvitation" -> true,
-            "hasExistingRelationshipFor" -> "HMRC-MTD-VAT",
+            "hasExistingRelationshipFor" -> "HMRC-PPT-ORG",
             "isMissingEacdKnownFacts" -> false
           )
         }
@@ -702,32 +716,6 @@ with MappingStubs {
 
       val result = doGetRequest(request.uri)
       result.status shouldBe 401
-    }
-  }
-
-}
-
-class VatSupportingClientDetailsControllerISpec
-extends BaseISpec
-with ClientDetailsStub {
-
-  override protected def appBuilder: GuiceApplicationBuilder = super.appBuilder.configure("features.vat-supporting-enrolment-enabled" -> true)
-
-  "VAT client details" should {
-    "report an existing supporting relationship when queried with the main VAT service" in {
-      val arn = "XARN1234567"
-      val vrn = Vrn("101747641")
-      val request = FakeRequest("GET", s"/agent-client-relationships/client/${Vat.id}/details/${vrn.value}")
-      givenAuthorisedAsValidAgent(request, arn)
-      givenAuditConnector()
-      givenPrincipalGroupIdExistsFor(agentEnrolmentKey(Arn(arn)), "foo")
-      givenVatCustomerInfoExists(vrn.value)
-      givenDelegatedGroupIdsNotExistFor(EnrolmentKey(Vat, vrn))
-      givenDelegatedGroupIdsExistFor(EnrolmentKey(Service.VatSupp, vrn), Set("foo"))
-
-      val result = doGetRequest(request.uri)
-      result.status shouldBe 200
-      (result.json \ "hasExistingRelationshipFor").as[String] shouldBe Service.VatSupp.id
     }
   }
 

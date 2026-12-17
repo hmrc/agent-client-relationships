@@ -183,7 +183,7 @@ extends RequestAwareLogging {
         getArnForDelegatedEnrolmentKey(
           LocalEnrolmentKey(
             enrolmentKey(
-              appConfig.mainEnrolments.getOrElse(invitation.service, invitation.service),
+              appConfig.supportingToMainMap.getOrElse(invitation.service, invitation.service),
               invitation.suppliedClientId
             )
           )

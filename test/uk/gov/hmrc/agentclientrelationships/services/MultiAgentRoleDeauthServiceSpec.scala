@@ -27,16 +27,18 @@ import play.api.test.Helpers.await
 import play.api.test.Helpers.defaultAwaitTimeout
 import uk.gov.hmrc.agentclientrelationships.audit.AuditData
 import uk.gov.hmrc.agentclientrelationships.auth.CurrentUser
-import uk.gov.hmrc.agentclientrelationships.connectors.HipConnector
+import uk.gov.hmrc.agentclientrelationships.config.AppConfig
 import uk.gov.hmrc.agentclientrelationships.mocks.*
 import uk.gov.hmrc.agentclientrelationships.model.*
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Arn
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.CbcId
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.MtdItId
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.NinoWithoutSuffix
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Cbc
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdIt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdItSupp
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Vat
-import uk.gov.hmrc.agentclientrelationships.repository.DeleteRecordRepository
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.VatSupp
 import uk.gov.hmrc.agentclientrelationships.repository.InvitationsRepository.endedByClient
 import uk.gov.hmrc.agentclientrelationships.support.ResettingMockitoSugar
 import uk.gov.hmrc.agentclientrelationships.support.UnitSpec
@@ -49,7 +51,7 @@ import java.time.LocalDate
 import scala.concurrent.ExecutionContext
 import scala.concurrent.Future
 
-class ItsaDeauthAndCleanupServiceSpec
+class MultiAgentRoleDeauthServiceSpec
 extends UnitSpec
 with ResettingMockitoSugar
 with MockCheckRelationshipsService
@@ -58,18 +60,30 @@ with MockPartialAuthRepository
 with MockInvitationsRepository
 with MockAuditService {
 
-  private val deleteRecordRepository = mock[DeleteRecordRepository]
-  when(deleteRecordRepository.findBy(any[Arn], any[EnrolmentKey])).thenReturn(Future.successful(None))
+  private val appConfig = mock[AppConfig]
+  when(appConfig.multiRoleEnrolmentMap).thenReturn(Map(
+    MtdItSupp.id -> MtdIt.id,
+    VatSupp.id -> Vat.id,
+    MtdIt.id -> MtdItSupp.id,
+    Vat.id -> VatSupp.id
+  ))
+  when(appConfig.mainToSupportingMap).thenReturn(Map(
+    MtdIt.id -> MtdItSupp.id,
+    Vat.id -> VatSupp.id
+  ))
+  when(appConfig.supportingToMainMap).thenReturn(Map(
+    MtdItSupp.id -> MtdIt.id,
+    VatSupp.id -> Vat.id
+  ))
 
   object TestService
-  extends ItsaDeauthAndCleanupService(
+  extends MultiAgentRoleDeauthService(
     partialAuthRepository = mockPartialAuthRepository,
     checkRelationshipsService = mockCheckRelationshipsService,
     deleteRelationshipsService = mockDeleteRelationshipsService,
-    deleteRecordRepository = deleteRecordRepository,
-    hipConnector = mock[HipConnector],
     invitationsRepository = mockInvitationsRepository,
-    auditService = mockAuditService
+    auditService = mockAuditService,
+    appConfig = appConfig
   )
 
   given ec: ExecutionContext = ExecutionContext.Implicits.global
@@ -86,6 +100,7 @@ with MockAuditService {
   val testAgentEmail = "agent@email.com"
   val testOldInvitationId = "testOldInvitationId"
 
+  val cbcId: CbcId = CbcId("XACBC0000111122")
   val testNino: NinoWithoutSuffix = NinoWithoutSuffix("AB123456")
   val testMtdItId: MtdItId = MtdItId("XAIT0000111122")
   override val mockDeleteRelationshipsService: DeleteRelationshipsService = resettingMock[DeleteRelationshipsService]
@@ -123,10 +138,10 @@ with MockAuditService {
       "return false" in {
         await(
           TestService.deleteSameAgentRelationship(
-            Vat.id,
+            Cbc.id,
             testArn.value,
-            None,
-            testNino.nino
+            cbcId,
+            cbcId.value
           )
         ) shouldBe false
       }
@@ -153,7 +168,7 @@ with MockAuditService {
           TestService.deleteSameAgentRelationship(
             MtdIt.id,
             testArn.value,
-            Some(testMtdItId.value),
+            testMtdItId,
             testNino.nino
           )
         ) shouldBe true
@@ -216,7 +231,7 @@ with MockAuditService {
           TestService.deleteSameAgentRelationship(
             MtdIt.id,
             testArn.value,
-            Some(testMtdItId.value),
+            testMtdItId,
             testNino.nino
           )
         ) shouldBe true
@@ -263,7 +278,7 @@ with MockAuditService {
           TestService.deleteSameAgentRelationship(
             MtdItSupp.id,
             testArn.value,
-            None,
+            testNino,
             testNino.nino
           )
         ) shouldBe false

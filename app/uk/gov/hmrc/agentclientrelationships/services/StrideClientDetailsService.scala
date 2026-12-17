@@ -61,7 +61,7 @@ class StrideClientDetailsService @Inject() (
   )(using request: RequestHeader): Future[Option[ClientDetailsStrideResponse]] = {
 
     val clientId: String = ek.oneTaxIdentifier().value
-    val services = Seq(ek.service) ++ appConfig.supportingEnrolments.get(ek.service)
+    val services = Seq(ek.service) ++ appConfig.mainToSupportingMap.get(ek.service)
 
     for {
       invitations <- getNonSuspendedInvitations(clientId, services)

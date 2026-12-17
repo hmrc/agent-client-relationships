@@ -67,7 +67,7 @@ with AuthActions {
         val supportingIdentifiers =
           for {
             (service, identifier) <- enrolledIdentifiers
-            supportingService <- appConfig.supportingEnrolments.get(service.id).flatMap(Service.findById)
+            supportingService <- appConfig.mainToSupportingMap.get(service.id).flatMap(Service.findById)
           } yield supportingService -> identifier
         val relationshipIdentifiers = supportingIdentifiers ++ enrolledIdentifiers
         val services = relationshipIdentifiers.keys.toSeq.map(_.id)

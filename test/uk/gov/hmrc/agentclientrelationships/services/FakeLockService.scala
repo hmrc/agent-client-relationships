@@ -19,7 +19,6 @@ package uk.gov.hmrc.agentclientrelationships.services
 import uk.gov.hmrc.agentclientrelationships.config.AppConfig
 import uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Arn
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Vrn
 
 import scala.collection.mutable
 import scala.concurrent.ExecutionContext
@@ -45,11 +44,6 @@ extends MongoLockService {
           result
         }
     }
-
-  override def vatRoleLock[T](
-    arn: Arn,
-    vrn: Vrn
-  )(body: => Future[T])(using ExecutionContext): Future[Option[T]] = body.map(Some.apply)
 
   override def schedulerLock[T](jobName: String)(body: => Future[T])(using
     ec: ExecutionContext,
