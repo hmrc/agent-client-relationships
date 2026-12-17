@@ -39,6 +39,7 @@ import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Ppt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Trust
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.TrustNT
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Vat
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.VatSupp
 import uk.gov.hmrc.agentclientrelationships.stubs.AuthStub
 import uk.gov.hmrc.agentclientrelationships.stubs.CitizenDetailsStub
 import uk.gov.hmrc.agentclientrelationships.stubs.DesStubs
@@ -72,6 +73,7 @@ object TestData {
     ItsaTestData,
     ItsaSuppTestData,
     VatTestData,
+    VatSuppTestData,
     CgtTestData,
     PptTestData,
     TrustTestData,
@@ -178,6 +180,19 @@ extends TaxRegimeTestData {
 
   val service: Service = Vat
   val clientId: TaxIdentifier = vrn
+  override val supportingService: Option[Service] = Some(VatSupp)
+
+  override def clientExistsStubs(): Unit = DesStubs.givenVatCustomerInfoExists(vrn.value, postcode)
+  override def clientDoesNotExistStubs(): Unit = DesStubs.givenVatCustomerInfoError(vrn.value, 404)
+
+}
+
+object VatSuppTestData
+extends TaxRegimeTestData {
+
+  val service: Service = VatSupp
+  val clientId: TaxIdentifier = vrn
+  override val supportingService: Option[Service] = Some(Vat)
 
   override def clientExistsStubs(): Unit = DesStubs.givenVatCustomerInfoExists(vrn.value, postcode)
   override def clientDoesNotExistStubs(): Unit = DesStubs.givenVatCustomerInfoError(vrn.value, 404)

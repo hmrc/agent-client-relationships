@@ -113,7 +113,7 @@ extends RequestAwareLogging {
     ignoreMissingClientDetails: Boolean = false
   )(using request: RequestHeader): Future[Either[ClientDetailsFailureResponse, ClientDetailsResponse]] = {
     val serviceId = service.toUpperCase(java.util.Locale.ROOT)
-    val lookupService = appConfig.mainEnrolments.getOrElse(serviceId, serviceId)
+    val lookupService = appConfig.supportingToMainMap.getOrElse(serviceId, serviceId)
     val clientDetails =
       lookupService match {
         case "HMRC-MTD-IT" => getItsaClientDetails(clientId)

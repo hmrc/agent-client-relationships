@@ -28,15 +28,6 @@ import play.api.i18n.Lang
 import play.api.i18n.Langs
 import play.api.i18n.MessagesApi
 import play.api.test.Helpers.NO_CONTENT
-import play.api.test.FakeRequest
-import uk.gov.hmrc.agentclientrelationships.config.AppConfig
-import uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Vat
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.VatSupp
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Vrn
-import uk.gov.hmrc.agentclientrelationships.repository.DeleteRecordRepository
-import uk.gov.hmrc.agentclientrelationships.repository.SyncStatus
 import uk.gov.hmrc.agentclientrelationships.audit.AgentClientRelationshipEvent
 import uk.gov.hmrc.agentclientrelationships.model.Accepted
 import uk.gov.hmrc.agentclientrelationships.model.DeAuthorised
@@ -48,7 +39,6 @@ import uk.gov.hmrc.agentclientrelationships.model.PartialAuthRelationship
 import uk.gov.hmrc.agentclientrelationships.model.Pending
 import uk.gov.hmrc.agentclientrelationships.repository.InvitationsRepository
 import uk.gov.hmrc.agentclientrelationships.repository.PartialAuthRepository
-import uk.gov.hmrc.agentclientrelationships.services.EmailService
 import uk.gov.hmrc.agentclientrelationships.stubs.AfiRelationshipStub
 import uk.gov.hmrc.agentclientrelationships.stubs.AucdStubs
 import uk.gov.hmrc.agentclientrelationships.stubs.AuthStub
@@ -64,9 +54,6 @@ import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.ItsaSuppTestDat
 import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.ItsaTestData
 import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.TaxRegimeTestData
 import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.TestData
-import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.VatTestData
-
-import uk.gov.hmrc.mongo.lock.Lock
 
 import java.time.Instant
 import java.time.LocalDate
@@ -112,116 +99,6 @@ with EmailStubs {
     )
   )
 
-  "VAT supporting invitation emails" should {
-    "use the existing VAT wording in the acceptance, rejection and expiry templates" in {
-      val invitation = Invitation.createNew(
-        TestData.arn.value,
-        VatSupp,
-        Vrn("101747641"),
-        "Test Client",
-        "Test Agent",
-        "agent@example.com",
-        LocalDate.parse("2026-12-31"),
-        Some("business")
-      )
-      val service = app.injector.instanceOf[EmailService]
-      val expected = EmailInformation(
-        to = Seq(invitation.agencyEmail),
-        templateId = "client_accepted_authorisation_request",
-        parameters = Map(
-          "agencyName" -> invitation.agencyName,
-          "clientName" -> invitation.clientName,
-          "expiryDate" -> "31 December 2026",
-          "service" -> "manage their Making Tax Digital for VAT."
-        )
-      )
-      val expired = expected.copy(templateId = "client_expired_authorisation_request")
-      val rejected = expected.copy(templateId = "client_rejected_authorisation_request")
-      Seq(
-        expected,
-        expired,
-        rejected
-      ).foreach(EmailStubs.givenEmailSent(_))
-
-      service.sendAcceptedEmail(invitation, isAltItsa = false).futureValue shouldBe true
-      service.sendExpiredEmail(invitation).futureValue shouldBe true
-      service.sendRejectedEmail(invitation).futureValue shouldBe true
-    }
-  }
-
-  "accepting standard VAT after rollback" should {
-    "remove the same agent's old supporting role when it exists only in HIP" in {
-      app.injector.instanceOf[AppConfig].vatSupportingEnrolmentEnabled shouldBe false
-      val arn = TestData.arn
-      val vrn = Vrn("101747641")
-      val invitation = pendingInvitation(VatTestData)
-      val mainEnrolment = EnrolmentKey(Vat, vrn)
-      val supportingEnrolment = EnrolmentKey(VatSupp, vrn)
-      invitation.suppliedClientId shouldBe vrn.value
-      invitationRepo.collection.insertOne(invitation).toFuture().futureValue
-      val path = getRequestPath(invitation.invitationId)
-
-      AuthStub.givenAuthorisedAsVatClient(FakeRequest("PUT", path), vrn)
-      RelationshipStubs.givenPrincipalAgentUser(arn, TestData.groupId)
-      RelationshipStubs.givenDelegatedGroupIdsNotExistFor(supportingEnrolment)
-      RelationshipStubs.givenDelegatedGroupIdsNotExistFor(mainEnrolment)
-      HipStub.getActiveRelationshipsViaClient(
-        vrn,
-        arn,
-        authProfile = "VATCS001"
-      )
-      HipStub.givenAgentCanBeDeallocated(vrn, arn)
-      HipStub.givenAgentCanBeAllocated(vrn, arn)
-      UsersGroupsSearchStubs.givenGroupInfo(TestData.groupId, TestData.agentCode)
-      UsersGroupsSearchStubs.givenAdminUser(TestData.groupId, TestData.adminUser)
-      EnrolmentStoreProxyStubs.givenEnrolmentAllocationSucceeds(
-        TestData.groupId,
-        TestData.adminUser,
-        mainEnrolment,
-        TestData.agentCode
-      )
-      EnrolmentStoreProxyStubs.givenUpdateEnrolmentFriendlyNameResponse(
-        TestData.groupId,
-        mainEnrolment.tag,
-        NO_CONTENT
-      )
-      AucdStubs.givenCacheRefresh(arn)
-
-      doAgentPutRequest(path).status shouldBe NO_CONTENT
-
-      HipStub.verifyAgentDeallocationCalled(vrn, arn)
-      HipStub.verifyAgentCanBeAllocatedCalled(vrn, arn)
-      EnrolmentStoreProxyStubs.verifyNoEnrolmentHasBeenDeallocated()
-      invitationRepo.findOneById(invitation.invitationId).futureValue.get.status shouldBe Accepted
-    }
-  }
-
-  "accepting a VAT supporting invitation created before rollback" should {
-    "return SERVICE_NOT_SUPPORTED and leave the invitation pending" in {
-      app.injector.instanceOf[AppConfig].vatSupportingEnrolmentEnabled shouldBe false
-      val vrn = Vrn("101747641")
-      val invitation = Invitation.createNew(
-        TestData.arn.value,
-        VatSupp,
-        vrn,
-        "Test Client",
-        "Test Agent",
-        "agent@example.com",
-        LocalDate.now(),
-        Some("business")
-      )
-      invitationRepo.collection.insertOne(invitation).toFuture().futureValue
-      val path = getRequestPath(invitation.invitationId)
-      AuthStub.givenAuthorisedAsVatClient(FakeRequest("PUT", path), vrn)
-
-      val response = doAgentPutRequest(path)
-
-      response.status shouldBe 422
-      (response.json \ "code").as[String] shouldBe "SERVICE_NOT_SUPPORTED"
-      invitationRepo.findOneById(invitation.invitationId).futureValue.get.status shouldBe Pending
-    }
-  }
-
   TestData.services.foreach { regimeData =>
     s"PUT /agent-client-relationships/authorisation-response/accept/:invitationId" +
       s" for ${regimeData.service.id} and ${regimeData.suppliedClientId.value}" should {
@@ -240,9 +117,6 @@ with EmailStubs {
             RelationshipStubs.givenDelegatedGroupIdsExistFor(suppEnrolment, Set(TestData.groupId))
             RelationshipStubs.givenEnrolmentDeallocationSucceeds(TestData.groupId, suppEnrolment)
           }
-
-          if (regimeData.service == Vat)
-            RelationshipStubs.givenDelegatedGroupIdsNotExistFor(regimeData.enrolment.copy(service = VatSupp.id))
 
           // Fetch agent details
           RelationshipStubs.givenPrincipalAgentUser(TestData.arn, TestData.groupId)
@@ -957,131 +831,6 @@ with EmailStubs {
         isStride = false,
         Some(CgtTestData.enrolment)
       )
-    }
-  }
-
-}
-
-class VatSupportingInvitationRecoveryISpec
-extends BaseISpec
-with HipStub {
-
-  override def additionalConfig: Map[String, Any] = Map("features.vat-supporting-enrolment-enabled" -> true)
-
-  "VAT invitation acceptance" should {
-    "use the same lock for either role for an agent and VRN" in {
-      val invitationRepo = app.injector.instanceOf[InvitationsRepository]
-      val arn = TestData.arn
-      val vrn = Vrn("101747641")
-      val invitations = Seq(Vat, VatSupp).map { (service: Service) =>
-        Invitation.createNew(
-          arn.value,
-          service,
-          vrn,
-          "Test Client",
-          "Test Agent",
-          "agent@example.com",
-          LocalDate.now(),
-          Some("business")
-        )
-      }
-      invitationRepo.collection.insertMany(invitations).toFuture().futureValue
-      val now = Instant.now()
-      mongoLockRepository.collection
-        .insertOne(Lock(
-          s"vat-role-${arn.value}-${vrn.value}",
-          "in-flight-acceptance",
-          now,
-          now.plusSeconds(30)
-        ))
-        .toFuture()
-        .futureValue
-
-      invitations.foreach { invitation =>
-        val path = s"/agent-client-relationships/authorisation-response/accept/${invitation.invitationId}"
-        AuthStub.givenAuthorisedAsVatClient(FakeRequest("PUT", path), vrn)
-        doAgentPutRequest(path).status shouldBe 423
-        invitationRepo.findOneById(invitation.invitationId).futureValue.get.status shouldBe Pending
-      }
-      HipStub.verifyAgentCanBeAllocatedCalled(
-        vrn,
-        arn,
-        count = 0
-      )
-    }
-  }
-
-  "retrying a VAT role change after EACD removed the old role and HIP deletion failed" should {
-    "resume HIP deletion before allocating the supporting role" in {
-      val invitationRepo = app.injector.instanceOf[InvitationsRepository]
-      val deleteRecordRepo = app.injector.instanceOf[DeleteRecordRepository]
-      val arn = TestData.arn
-      val vrn = Vrn("101747641")
-      val mainEnrolment = EnrolmentKey(Vat, vrn)
-      val supportingEnrolment = EnrolmentKey(VatSupp, vrn)
-      val invitation = Invitation.createNew(
-        arn.value,
-        VatSupp,
-        vrn,
-        "Test Client",
-        "Test Agent",
-        "agent@example.com",
-        LocalDate.now(),
-        Some("business")
-      )
-      val path = s"/agent-client-relationships/authorisation-response/accept/${invitation.invitationId}"
-      invitationRepo.collection.insertOne(invitation).toFuture().futureValue
-
-      AuthStub.givenAuthorisedAsVatClient(FakeRequest("PUT", path), vrn)
-      RelationshipStubs.givenPrincipalAgentUser(arn, TestData.groupId)
-      RelationshipStubs.givenDelegatedGroupIdsExistFor(mainEnrolment, Set(TestData.groupId))
-      RelationshipStubs.givenEnrolmentDeallocationSucceeds(TestData.groupId, mainEnrolment)
-      AucdStubs.givenCacheRefresh(arn)
-      stubFor(
-        post(urlEqualTo("/etmp/RESTAdapter/rosm/agent-relationship"))
-          .withRequestBody(containing("\"0002\""))
-          .willReturn(aResponse().withStatus(500))
-      )
-
-      doAgentPutRequest(path).status shouldBe 502
-
-      val failedDeletion = deleteRecordRepo.findBy(arn, mainEnrolment).futureValue.get
-      failedDeletion.syncToESStatus shouldBe Some(SyncStatus.Success)
-      failedDeletion.syncToETMPStatus shouldBe Some(SyncStatus.Failed)
-      invitationRepo.findOneById(invitation.invitationId).futureValue.get.status shouldBe Pending
-      HipStub.verifyAgentCanBeAllocatedCalled(
-        vrn,
-        arn,
-        count = 0
-      )
-
-      RelationshipStubs.givenDelegatedGroupIdsNotExistFor(mainEnrolment)
-      HipStub.givenAgentCanBeDeallocated(vrn, arn)
-      HipStub.givenAgentCanBeAllocated(vrn, arn)
-      UsersGroupsSearchStubs.givenGroupInfo(TestData.groupId, TestData.agentCode)
-      UsersGroupsSearchStubs.givenAdminUser(TestData.groupId, TestData.adminUser)
-      EnrolmentStoreProxyStubs.givenEnrolmentAllocationSucceeds(
-        TestData.groupId,
-        TestData.adminUser,
-        supportingEnrolment,
-        TestData.agentCode
-      )
-      EnrolmentStoreProxyStubs.givenUpdateEnrolmentFriendlyNameResponse(
-        TestData.groupId,
-        supportingEnrolment.tag,
-        NO_CONTENT
-      )
-
-      doAgentPutRequest(path).status shouldBe NO_CONTENT
-
-      HipStub.verifyAgentDeallocationCalled(
-        vrn,
-        arn,
-        count = 2
-      )
-      HipStub.verifyAgentCanBeAllocatedCalled(vrn, arn)
-      deleteRecordRepo.findBy(arn, mainEnrolment).futureValue shouldBe None
-      invitationRepo.findOneById(invitation.invitationId).futureValue.get.status shouldBe Accepted
     }
   }
 

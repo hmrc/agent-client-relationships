@@ -20,7 +20,6 @@ import com.google.inject.ImplementedBy
 import uk.gov.hmrc.agentclientrelationships.config.AppConfig
 import uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Arn
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Vrn
 import uk.gov.hmrc.mongo.lock.LockService
 import uk.gov.hmrc.mongo.lock.MongoLockRepository
 
@@ -36,11 +35,6 @@ trait MongoLockService {
   def recoveryLock[T](
     arn: Arn,
     enrolmentKey: EnrolmentKey
-  )(body: => Future[T])(using ec: ExecutionContext): Future[Option[T]]
-
-  def vatRoleLock[T](
-    arn: Arn,
-    vrn: Vrn
   )(body: => Future[T])(using ec: ExecutionContext): Future[Option[T]]
 
   def schedulerLock[T](jobName: String)(body: => Future[T])(using
@@ -65,15 +59,6 @@ extends MongoLockService {
     )
     recoveryLock.withLock(body)
   }
-
-  def vatRoleLock[T](
-    arn: Arn,
-    vrn: Vrn
-  )(body: => Future[T])(using ec: ExecutionContext): Future[Option[T]] = LockService(
-    lockRepository,
-    lockId = s"vat-role-${arn.value}-${vrn.value}",
-    ttl = 5.minutes
-  ).withLock(body)
 
   def schedulerLock[T](jobName: String)(body: => Future[T])(using
     ec: ExecutionContext,

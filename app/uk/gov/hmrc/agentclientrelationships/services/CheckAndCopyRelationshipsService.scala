@@ -132,7 +132,7 @@ class CheckAndCopyRelationshipsService @Inject() (
   createRelationshipsService: CreateRelationshipsService,
   partialAuthRepo: PartialAuthRepository,
   invitationsRepository: InvitationsRepository,
-  itsaDeauthAndCleanupService: ItsaDeauthAndCleanupService,
+  multiAgentRoleDeauthService: MultiAgentRoleDeauthService,
   val auditService: AuditService,
   val appConfig: AppConfig
 )(using ec: ExecutionContext)
@@ -215,10 +215,10 @@ extends RequestAwareLogging {
                     for {
                       _ <-
                         nino.fold[Future[Boolean]](Future.failed(new RuntimeException("nino not found")))(ni =>
-                          itsaDeauthAndCleanupService.deleteSameAgentRelationship(
+                          multiAgentRoleDeauthService.deleteSameAgentRelationship(
                             HMRCMTDIT,
                             arn.value,
-                            Some(mtdItId.value),
+                            mtdItId,
                             ni.value
                           )
                         )
@@ -329,10 +329,10 @@ extends RequestAwareLogging {
                     partialAuth,
                     mNino
                   )
-                  _ <- itsaDeauthAndCleanupService.deleteSameAgentRelationship(
+                  _ <- multiAgentRoleDeauthService.deleteSameAgentRelationship(
                     partialAuth,
                     arn.value,
-                    Some(mtdItId.value),
+                    mtdItId,
                     mNino.getOrElse(throw new Exception("nino missing")).value
                   )
                 } yield AltItsaCreateRelationshipSuccess(partialAuth)

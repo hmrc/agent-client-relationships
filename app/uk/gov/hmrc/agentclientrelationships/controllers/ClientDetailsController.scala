@@ -91,7 +91,7 @@ with AuthActions {
                 clientId
               )
               pendingInvitationSupp <-
-                appConfig.supportingEnrolments.get(refinedService).fold(Future.successful(false))(
+                appConfig.mainToSupportingMap.get(refinedService).fold(Future.successful(false))(
                   pendingInvitation(
                     arn,
                     _,
@@ -105,7 +105,7 @@ with AuthActions {
                 clientId
               )
               (currentRelationshipSupp, _, _) <-
-                appConfig.supportingEnrolments.get(refinedService).fold(Future.successful((Option.empty[String], false, false)))(
+                appConfig.mainToSupportingMap.get(refinedService).fold(Future.successful((Option.empty[String], false, false)))(
                   existingRelationship(
                     arn,
                     _,

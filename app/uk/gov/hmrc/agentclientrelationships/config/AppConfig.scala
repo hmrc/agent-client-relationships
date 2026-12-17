@@ -125,12 +125,11 @@ class AppConfig @Inject() (
 
   val vatSupportingEnrolmentEnabled: Boolean = servicesConfig.getBoolean("features.vat-supporting-enrolment-enabled")
 
-  val supportingEnrolments: Map[String, String] =
+  val mainToSupportingMap: Map[String, String] =
     Map(Service.MtdIt.id -> Service.MtdItSupp.id) ++
       Option.when(vatSupportingEnrolmentEnabled)(Service.Vat.id -> Service.VatSupp.id)
-
-  val mainEnrolments: Map[String, String] = supportingEnrolments.map(_.swap)
-  val counterpartEnrolments: Map[String, String] = supportingEnrolments ++ mainEnrolments
+  val supportingToMainMap: Map[String, String] = mainToSupportingMap.map(_.swap)
+  val multiRoleEnrolmentMap: Map[String, String] = mainToSupportingMap ++ supportingToMainMap
 
   val supportingEnrolmentAuthProfiles: Map[String, String] = Map(Service.MtdItSupp.id -> "ITSAS001", Service.VatSupp.id -> "VATCS001")
 

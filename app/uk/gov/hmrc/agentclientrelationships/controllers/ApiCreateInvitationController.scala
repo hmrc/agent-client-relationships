@@ -227,7 +227,7 @@ with AuthActions {
         suppliedClientId
       ))
       _ <-
-        appConfig.counterpartEnrolments.get(service) match {
+        appConfig.multiRoleEnrolmentMap.get(service) match {
           case Some(counterpart) =>
             EitherT(getPendingInvitation(
               arn,

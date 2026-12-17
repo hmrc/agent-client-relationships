@@ -18,10 +18,8 @@ package uk.gov.hmrc.agentclientrelationships.services
 
 import org.apache.pekko.Done
 import org.mockito.ArgumentMatchers.any
-import org.mockito.ArgumentMatchers.{eq => eqs}
 import org.mockito.Mockito.times
 import org.mockito.Mockito.verify
-import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.when
 import play.api.mvc.AnyContentAsEmpty
 import play.api.mvc.RequestHeader
@@ -56,7 +54,7 @@ class InvitationAcceptServiceSpec
 extends UnitSpec
 with ResettingMockitoSugar
 with MockCreateRelationshipsService
-with MockItsaDeauthAndCleanupService
+with MockMultiAgentRoleDeauthService
 with MockEmailService
 with MockInvitationsRepository
 with MockPartialAuthRepository
@@ -66,19 +64,27 @@ with MockAuditService {
   def also: AfterWord = afterWord("also")
 
   private val appConfig = mock[AppConfig]
-  when(appConfig.mainEnrolments).thenReturn(Map(MtdItSupp.id -> MtdIt.id, VatSupp.id -> Vat.id))
+  when(appConfig.multiRoleEnrolmentMap).thenReturn(Map(
+    MtdItSupp.id -> MtdIt.id,
+    VatSupp.id -> Vat.id,
+    MtdIt.id -> MtdItSupp.id,
+    Vat.id -> VatSupp.id
+  ))
+  when(appConfig.supportingToMainMap).thenReturn(Map(
+    MtdItSupp.id -> MtdIt.id,
+    VatSupp.id -> Vat.id
+  ))
 
   object TestService
   extends InvitationAcceptService(
     createRelationshipsService = mockCreateRelationshipsService,
     emailService = mockEmailService,
-    itsaDeauthAndCleanupService = mockItsaDeauthAndCleanupService,
+    multiAgentRoleDeauthService = mockMultiAgentRoleDeauthService,
     invitationsRepository = mockInvitationsRepository,
     partialAuthRepository = mockPartialAuthRepository,
     agentFiRelationshipConnector = mockAgentFiRelationshipConnector,
     auditService = mockAuditService,
-    appConfig = appConfig,
-    lockService = new FakeLockService
+    appConfig = appConfig
   )
 
   given ec: ExecutionContext = ExecutionContext.Implicits.global
@@ -123,6 +129,18 @@ with MockAuditService {
       Some("business")
     )
     .copy(status = Accepted)
+
+  val vatSuppEnrolment: EnrolmentKey = EnrolmentKey(Vat, testVrn)
+  val vatSuppInvitation: Invitation = Invitation.createNew(
+    testArn.value,
+    VatSupp,
+    testVrn,
+    testName,
+    testAgentName,
+    testAgentEmail,
+    LocalDate.now(),
+    Some("business")
+  )
 
   val pirEnrolment: EnrolmentKey = EnrolmentKey(PersonalIncomeRecord, testNino)
   val pirInvitation: Invitation = Invitation.createNew(
@@ -231,20 +249,12 @@ with MockAuditService {
       "create a relationship" should
         also {
           "update the invitation's status, deauth previously accepted invitations and send a confirmation email" in {
-            when(mockItsaDeauthAndCleanupService.deleteFullRelationship(
-              eqs(testArn),
-              eqs(EnrolmentKey(VatSupp, testVrn)),
-              eqs(testVrn)
-            )(using any[RequestHeader], any[CurrentUser])).thenReturn(Future.successful(Some(false)))
-            mockDeauthAcceptedInvitations(
-              VatSupp.id,
-              Some(testArn.value),
-              testVrn.value,
-              None,
-              endedByClient
-            )(
-              Future.successful(false)
-            )
+            mockDeleteSameAgentRelationship(
+              Vat.id,
+              testArn.value,
+              testVrn,
+              testVrn.value
+            )(Future.successful(true))
             mockCreateRelationship(testArn, vatEnrolment)(Future.successful(Some(Done)))
             mockUpdateStatus(vatInvitation.invitationId, Accepted)(
               Future.successful(vatInvitation.copy(status = Accepted))
@@ -264,7 +274,7 @@ with MockAuditService {
 
             // Verifying non blocking side effects actually happen
             verifySideEffectsOccur { _ =>
-              verify(mockInvitationsRepository, times(2)).deauthAcceptedInvitations(
+              verify(mockInvitationsRepository, times(1)).deauthAcceptedInvitations(
                 any[String],
                 any[Option[String]],
                 any[String],
@@ -277,82 +287,35 @@ with MockAuditService {
           }
         }
     }
-    "called with a VAT supporting invitation" should {
-      "leave the invitation pending when the existing main relationship is locked" in {
-        val invitation = Invitation.createNew(
-          testArn.value,
-          VatSupp,
-          testVrn,
-          testName,
-          testAgentName,
-          testAgentEmail,
-          LocalDate.now(),
-          Some("business")
-        )
-        when(mockItsaDeauthAndCleanupService.deleteFullRelationship(
-          eqs(testArn),
-          eqs(vatEnrolment),
-          eqs(testVrn)
-        )(using any[RequestHeader], any[CurrentUser])).thenReturn(Future.successful(None))
+    // VAT-SUPP
+    "called with a HMRC-MTD-VAT-SUPP invitation" should {
+      "check for and deauth an existing vat relationship with the same agent" should
+        also {
+          "create a relationship" should
+            also {
+              "update the invitation's status and send a confirmation email" in {
+                mockDeleteSameAgentRelationship(
+                  VatSupp.id,
+                  testArn.value,
+                  testVrn,
+                  testVrn.value
+                )(Future.successful(true))
+                mockCreateRelationship(testArn, vatSuppEnrolment)(Future.successful(Some(Done)))
+                mockUpdateStatus(vatSuppInvitation.invitationId, Accepted)(
+                  Future.successful(vatSuppInvitation.copy(status = Accepted))
+                )
+                mockSendAcceptedEmail(itsaSuppInvitation)()
 
-        TestService.acceptInvitation(invitation, EnrolmentKey(VatSupp, testVrn)).failed.futureValue shouldBe CreateRelationshipLocked
+                await(TestService.acceptInvitation(vatSuppInvitation, vatSuppEnrolment)) shouldBe
+                  vatSuppInvitation.copy(status = Accepted)
 
-        verifyNoInteractions(
-          mockCreateRelationshipsService,
-          mockInvitationsRepository,
-          mockEmailService
-        )
-      }
-
-      "clean up the same agent's main authorisation and leave other supporting agents alone" in {
-        val invitation = Invitation.createNew(
-          testArn.value,
-          VatSupp,
-          testVrn,
-          testName,
-          testAgentName,
-          testAgentEmail,
-          LocalDate.now(),
-          Some("business")
-        )
-        val enrolment = EnrolmentKey(VatSupp, testVrn)
-        when(mockItsaDeauthAndCleanupService.deleteFullRelationship(
-          eqs(testArn),
-          eqs(vatEnrolment),
-          eqs(testVrn)
-        )(using any[RequestHeader], any[CurrentUser])).thenReturn(Future.successful(Some(true)))
-        mockDeauthAcceptedInvitations(
-          Vat.id,
-          Some(testArn.value),
-          testVrn.value,
-          None,
-          endedByClient
-        )(
-          Future.successful(true)
-        )
-        mockCreateRelationship(testArn, enrolment)(Future.successful(Some(Done)))
-        mockUpdateStatus(invitation.invitationId, Accepted)(Future.successful(invitation.copy(status = Accepted)))
-        mockSendAcceptedEmail(invitation)()
-
-        TestService.acceptInvitation(invitation, enrolment).futureValue shouldBe invitation.copy(status = Accepted)
-
-        verify(mockInvitationsRepository).deauthAcceptedInvitations(
-          eqs(Vat.id),
-          eqs(Some(testArn.value)),
-          eqs(testVrn.value),
-          eqs(None),
-          eqs(endedByClient),
-          any[Instant]
-        )
-        verify(mockInvitationsRepository, times(1)).deauthAcceptedInvitations(
-          any[String],
-          any[Option[String]],
-          any[String],
-          any[Option[String]],
-          any[String],
-          any[Instant]
-        )
-      }
+                // Verifying non blocking side effects actually happen
+                verifySideEffectsOccur { _ =>
+                  verify(mockEmailService, times(1)).sendAcceptedEmail(any[Invitation], any[Boolean])(using any[RequestHeader])
+                }
+              }
+            }
+        }
     }
     // PERSONAL-INCOME-RECORD
     "called with a PERSONAL-INCOME-RECORD invitation" should {
@@ -405,7 +368,7 @@ with MockAuditService {
                 mockDeleteSameAgentRelationship(
                   MtdIt.id,
                   testArn.value,
-                  Some(testMtdItId.value),
+                  testMtdItId,
                   testNino.nino
                 )(Future.successful(true))
                 mockFindMainAgent(testNino.nino)(Future.successful(Some(oldAltItsaPartialAuth)))
@@ -457,7 +420,7 @@ with MockAuditService {
                 mockDeleteSameAgentRelationship(
                   MtdItSupp.id,
                   testArn.value,
-                  Some(testMtdItId.value),
+                  testMtdItId,
                   testNino.nino
                 )(Future.successful(true))
                 mockCreateRelationship(testArn, itsaSuppEnrolment)(Future.successful(Some(Done)))
@@ -487,7 +450,7 @@ with MockAuditService {
                 mockDeleteSameAgentRelationship(
                   MtdIt.id,
                   testArn.value,
-                  None,
+                  testNino,
                   testNino.nino
                 )(Future.successful(true))
                 mockFindMainAgent(testNino.nino)(Future.successful(Some(oldAltItsaPartialAuth)))
@@ -544,7 +507,7 @@ with MockAuditService {
                 mockDeleteSameAgentRelationship(
                   MtdItSupp.id,
                   testArn.value,
-                  None,
+                  testNino,
                   testNino.nino
                 )(Future.successful(true))
                 mockCreatePartialAuth(

@@ -70,7 +70,7 @@ with MockInvitationsRepository
 with MockValidationService {
 
   private val appConfig = mock[AppConfig]
-  org.mockito.Mockito.when(appConfig.supportingEnrolments).thenReturn(Map("HMRC-MTD-IT" -> "HMRC-MTD-IT-SUPP"))
+  org.mockito.Mockito.when(appConfig.mainToSupportingMap).thenReturn(Map("HMRC-MTD-IT" -> "HMRC-MTD-IT-SUPP"))
 
   object TestService
   extends StrideClientDetailsService(

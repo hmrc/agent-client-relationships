@@ -88,7 +88,7 @@ with AuthActions {
     enrolments: Seq[EnrolmentKey],
     serviceKeys: Seq[String]
   ): Set[String] = {
-    val suppServices = serviceKeys.flatMap(appConfig.supportingEnrolments.get)
+    val suppServices = serviceKeys.flatMap(appConfig.mainToSupportingMap.get)
     (enrolments.map(_.service) ++ suppServices).map {
       case "HMRC-NI" | "HMRC-PT" if serviceKeys.contains("HMRC-MTD-IT") => "HMRC-MTD-IT"
       case "HMRC-NI" | "HMRC-PT" => "PERSONAL-INCOME-RECORD"

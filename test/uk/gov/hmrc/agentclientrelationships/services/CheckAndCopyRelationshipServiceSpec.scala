@@ -116,7 +116,7 @@ with ResettingMockitoSugar {
   val aucdConnector = resettingMock[AgentUserClientDetailsConnector]
   val partialAuthRepository = resettingMock[PartialAuthRepository]
   val invitationsRepository = resettingMock[InvitationsRepository]
-  val itsaDeauthAndCleanupService = resettingMock[ItsaDeauthAndCleanupService]
+  val itsaDeauthAndCleanupService = resettingMock[MultiAgentRoleDeauthService]
 
   when(servicesConfig.getBoolean(eqs("features.copy-relationship.mtd-it"))).thenReturn(true)
   when(servicesConfig.getBoolean(eqs("agent.cache.enabled"))).thenReturn(false)
@@ -746,7 +746,7 @@ with ResettingMockitoSugar {
     itsaDeauthAndCleanupService.deleteSameAgentRelationship(
       any[String],
       eqs(arn.value),
-      eqs(Some(mtdItId.value)),
+      eqs(mtdItId),
       eqs(testNino.value),
       any[Instant]
     )(using any[RequestHeader](), any[CurrentUser])

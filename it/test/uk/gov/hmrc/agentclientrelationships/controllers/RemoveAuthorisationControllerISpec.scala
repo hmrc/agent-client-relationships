@@ -39,9 +39,6 @@ import uk.gov.hmrc.agentclientrelationships.stubs.RelationshipStubs
 import uk.gov.hmrc.agentclientrelationships.support.TestData
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdIt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.PersonalIncomeRecord
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.VatSupp
-import uk.gov.hmrc.agentclientrelationships.model.identifiers.Vrn
-import uk.gov.hmrc.agentclientrelationships.config.AppConfig
 import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.IrvTestData
 import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.ItsaSuppTestData
 import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.ItsaTestData
@@ -67,38 +64,6 @@ with TestData {
   val deleteRecordRepo: DeleteRecordRepository = app.injector.instanceOf[DeleteRecordRepository]
 
   val requestPath: String = s"/agent-client-relationships/agent/${TestData.arn.value}/remove-authorisation"
-
-  "remove a VAT supporting authorisation created before the feature was switched off" in {
-    app.injector.instanceOf[AppConfig].vatSupportingEnrolmentEnabled shouldBe false
-    val vrn = Vrn("101747641")
-    val enrolment = EnrolmentKey(VatSupp, vrn)
-    val invitation = Invitation.createNew(
-      TestData.arn.value,
-      VatSupp,
-      vrn,
-      "Test Client",
-      "Test Agent",
-      "agent@example.com",
-      LocalDate.now(),
-      Some("business")
-    ).copy(status = Accepted)
-    invitationRepo.collection.insertOne(invitation).toFuture().futureValue
-
-    AuthStub.givenUserIsSubscribedAgent(TestData.arn)
-    RelationshipStubs.givenPrincipalAgentUser(TestData.arn, TestData.groupId)
-    RelationshipStubs.givenDelegatedGroupIdsExistFor(enrolment, Set(TestData.groupId))
-    RelationshipStubs.givenEnrolmentDeallocationSucceeds(TestData.groupId, enrolment)
-    HipStub.givenAgentCanBeDeallocated(vrn, TestData.arn)
-    AucdStubs.givenCacheRefresh(TestData.arn)
-
-    doAgentPostRequest(
-      requestPath,
-      Json.toJson(RemoveAuthorisationRequest(clientId = vrn.value, service = VatSupp.id)).toString()
-    ).status shouldBe 204
-
-    verifyDeleteRecordNotExists
-    invitationRepo.findOneById(invitation.invitationId).futureValue.get.status shouldBe DeAuthorised
-  }
 
   TestData.services.foreach { regimeData =>
     s"POST /agent/:arn/remove-authorisations for ${regimeData.service.id} and ${regimeData.clientId.value}" when {

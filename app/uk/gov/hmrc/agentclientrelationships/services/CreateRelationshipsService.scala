@@ -240,7 +240,7 @@ extends RequestAwareLogging {
       for {
         _ <- updateEsSyncStatus(InProgress)
         _ <-
-          if (appConfig.mainEnrolments.contains(enrolmentKey.service))
+          if (appConfig.supportingToMainMap.contains(enrolmentKey.service))
             Future.unit
           else
             deallocatePreviousRelationship(arn, enrolmentKey)

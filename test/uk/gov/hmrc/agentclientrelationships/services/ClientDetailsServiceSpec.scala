@@ -64,7 +64,7 @@ extends UnitSpec {
   val mockHipConnector: HipConnector = mock[HipConnector]
   val mockValidationService: ValidationService = mock[ValidationService]
   val mockAppConfig: AppConfig = mock[AppConfig]
-  when(mockAppConfig.mainEnrolments).thenReturn(Map("HMRC-MTD-IT-SUPP" -> "HMRC-MTD-IT"))
+  when(mockAppConfig.supportingToMainMap).thenReturn(Map("HMRC-MTD-IT-SUPP" -> "HMRC-MTD-IT"))
   val service =
     new ClientDetailsService(
       mockClientDetailsConnector,
@@ -532,7 +532,7 @@ extends UnitSpec {
     "the service is HMRC-MTD-VAT-SUPP" when {
       "the supporting enrolment is enabled" should {
         val enabledConfig = mock[AppConfig]
-        when(enabledConfig.mainEnrolments).thenReturn(Map("HMRC-MTD-VAT-SUPP" -> "HMRC-MTD-VAT"))
+        when(enabledConfig.supportingToMainMap).thenReturn(Map("HMRC-MTD-VAT-SUPP" -> "HMRC-MTD-VAT"))
         val enabledService =
           new ClientDetailsService(
             mockClientDetailsConnector,
