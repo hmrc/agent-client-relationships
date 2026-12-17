@@ -16,7 +16,6 @@
 
 package uk.gov.hmrc.agentclientrelationships.controllers
 
-import com.github.tomakehurst.wiremock.client.WireMock.*
 import play.api.http.Status.NOT_FOUND
 import play.api.libs.json.Json
 import play.api.test.FakeRequest
@@ -505,21 +504,6 @@ with HipStub {
         val result = doAgentPostRequest(fakeRequest.uri, requestBody)
 
         result.status shouldBe 403
-      }
-
-      "VAT supporting is disabled even if the client has that enrolment" in {
-        stubFor(
-          post(urlEqualTo("/auth/authorise")).willReturn(okJson(Json.obj(
-            "allEnrolments" -> Json.arr(Json.obj(
-              "key" -> "HMRC-MTD-VAT-SUPP",
-              "identifiers" -> Json.arr(Json.obj("key" -> "VRN", "value" -> vrn.value)),
-              "state" -> "Activated"
-            ))
-          ).toString))
-        )
-
-        val requestBody = Json.obj("uid" -> uid, "serviceKeys" -> Json.arr("HMRC-MTD-VAT-SUPP"))
-        doAgentPostRequest(fakeRequest.uri, requestBody).status shouldBe 403
       }
 
       "the provided service key does not exist in the client's enrolments" in {

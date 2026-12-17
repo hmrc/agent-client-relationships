@@ -100,13 +100,12 @@ with AuthActions {
   def validateInvitationForClient: Action[ValidateInvitationRequest] =
     Action.async(parse.json[ValidateInvitationRequest]) { request =>
       given play.api.mvc.RequestHeader = request
-      val serviceKeys = request.body.serviceKeys.filter(key => key != Service.VatSupp.id || appConfig.vatSupportingEnrolmentEnabled)
-      withAuthorisedClientForServiceKeys(serviceKeys) { enrolments =>
+      withAuthorisedClientForServiceKeys(request.body.serviceKeys) { enrolments =>
         agentReferenceService
           .validateInvitationRequest(request.body.uid)
           .flatMap {
             case Right(validateLinkResponse) =>
-              val servicesToSearch = servicesToSearchInvitationsFor(enrolments, serviceKeys)
+              val servicesToSearch = servicesToSearchInvitationsFor(enrolments, request.body.serviceKeys)
               val clientIdsToSearch = enrolments.map(e => e.oneTaxIdentifier()).map(_.value)
               invitationService
                 .findAllForAgent(
