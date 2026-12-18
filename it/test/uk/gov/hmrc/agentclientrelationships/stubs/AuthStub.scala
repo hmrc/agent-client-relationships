@@ -721,15 +721,16 @@ trait AuthStub {
   )
 
   def givenAuthorisedAsClientWithEnrolment(
-    enrolment: EnrolmentKey
+    enrolment: EnrolmentKey,
+    retrievals: Seq[String] = Seq(
+      "allEnrolments",
+      "affinityGroup",
+      "optionalCredentials"
+    )
   ): Seq[StubMapping] = {
     givenAuthorisedFor(
       Json.obj(
-        "retrieve" -> Json.arr(
-          "allEnrolments",
-          "affinityGroup",
-          "optionalCredentials"
-        )
+        "retrieve" -> Json.arr(retrievals.map(Json.toJsFieldJsValueWrapper)*)
       ).toString(),
       Json.obj(
         "affinityGroup" -> "Individual",

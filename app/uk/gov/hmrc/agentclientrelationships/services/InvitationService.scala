@@ -178,14 +178,14 @@ extends RequestAwareLogging {
     clientIds
   )
 
-  def updateInvitation(
+  def updateInvitations(
     service: String,
     clientId: String,
     clientIdType: String,
     newService: String,
     newClientId: String,
     newClientIdType: String
-  ): Future[Boolean] = invitationsRepository.updateInvitation(
+  ): Future[Boolean] = invitationsRepository.updateInvitations(
     service,
     clientId,
     clientIdType,

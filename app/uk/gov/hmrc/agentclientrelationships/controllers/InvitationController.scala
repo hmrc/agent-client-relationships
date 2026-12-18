@@ -163,7 +163,7 @@ with AuthActions {
     Action.async(parse.json) { request =>
       val utr = (request.body \ "utr").as[String]
       invitationService
-        .updateInvitation(
+        .updateInvitations(
           TrustNT.enrolmentKey,
           urn,
           UrnType.id,
