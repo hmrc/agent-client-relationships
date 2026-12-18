@@ -74,7 +74,7 @@ with AuthActions {
     Action.async(parse.json[RemoveAuthorisationRequest]) { request =>
       given play.api.mvc.RequestHeader = request
       for {
-        enrolmentKey <- validationService.validateForRemoval(
+        enrolmentKey <- validationService.validateForEnrolmentKey(
           request.body.service,
           request.body.clientId
         )
