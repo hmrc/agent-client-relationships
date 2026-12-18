@@ -29,11 +29,14 @@ import uk.gov.hmrc.agentclientrelationships.repository.AgentReferenceRepository
 import uk.gov.hmrc.agentclientrelationships.repository.InvitationsRepository
 import uk.gov.hmrc.agentclientrelationships.repository.PartialAuthRepository
 import uk.gov.hmrc.agentclientrelationships.services.InvitationLinkService
+import uk.gov.hmrc.agentclientrelationships.stubs.AuthStub
 import uk.gov.hmrc.agentclientrelationships.stubs.HipStub
 import uk.gov.hmrc.agentclientrelationships.support.TestData
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.Cbc
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.CbcNonUk
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdIt
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.MtdItSupp
+import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.CbcNonUkTestData
 import uk.gov.hmrc.auth.core.AuthConnector
 
 import java.time.temporal.ChronoUnit
@@ -468,6 +471,45 @@ with HipStub {
 
       result.status shouldBe 200
       result.json shouldBe Json.toJson(expectedResponse)
+    }
+
+    "return 200 status and the corrected CBC Non-UK invitation when a CBC UK invitation exists but the client has a CBC Non-UK enrolment" in {
+      givenAuditConnector()
+      AuthStub.givenAuthorisedAsClientWithEnrolment(CbcNonUkTestData.enrolment, Seq("allEnrolments"))
+      givenAgentRecord(arn, agentRecordResponse)
+      givenDelegatedGroupIdsNotExistFor(CbcNonUkTestData.enrolment)
+      await(agentReferenceRepo.create(agentReferenceRecord))
+      val pendingInvitation = await(
+        invitationsRepo.create(
+          arn.value,
+          Cbc,
+          cbcId,
+          "Erling Haal",
+          "testAgentName",
+          "agent@email.com",
+          LocalDate.now(),
+          Some("business")
+        )
+      )
+
+      val requestBody = Json.obj("uid" -> uid, "serviceKeys" -> Json.arr(CbcNonUk.id, Cbc.id))
+      val result = doAgentPostRequest(fakeRequest.uri, requestBody)
+      val expectedResponse = ValidateInvitationResponse(
+        pendingInvitation.invitationId,
+        CbcNonUk.id,
+        agentRecord.agencyDetails.agencyName,
+        pendingInvitation.status,
+        pendingInvitation.lastUpdated.truncatedTo(ChronoUnit.MILLIS),
+        existingMainAgent = None,
+        clientType = Some("business")
+      )
+
+      result.status shouldBe 200
+      result.json shouldBe Json.toJson(expectedResponse)
+
+      val storedInvitation = await(invitationsRepo.findOneById(pendingInvitation.invitationId)).get
+      storedInvitation.service shouldBe CbcNonUk.id
+      storedInvitation.suppliedClientId shouldBe cbcId.value
     }
 
     "return 400 status when invalid JSON is provided" in {

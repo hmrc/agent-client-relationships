@@ -33,6 +33,10 @@ import uk.gov.hmrc.agentclientrelationships.services.CheckRelationshipsService
 import uk.gov.hmrc.agentclientrelationships.services.InvitationLinkService
 import uk.gov.hmrc.agentclientrelationships.services.InvitationService
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.HMRCCBCNONUKORG
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.HMRCCBCORG
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.HMRCMTDIT
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.HMRCPIR
 import uk.gov.hmrc.auth.core.AuthConnector
 import uk.gov.hmrc.play.bootstrap.backend.controller.BackendController
 
@@ -89,10 +93,11 @@ with AuthActions {
     serviceKeys: Seq[String]
   ): Set[String] = {
     val suppServices = serviceKeys.flatMap(appConfig.mainToSupportingMap.get)
-    (enrolments.map(_.service) ++ suppServices).map {
-      case "HMRC-NI" | "HMRC-PT" if serviceKeys.contains("HMRC-MTD-IT") => "HMRC-MTD-IT"
-      case "HMRC-NI" | "HMRC-PT" => "PERSONAL-INCOME-RECORD"
-      case serviceKey => serviceKey
+    (enrolments.map(_.service) ++ suppServices).flatMap {
+      case "HMRC-NI" | "HMRC-PT" if serviceKeys.contains(HMRCMTDIT) => Seq(HMRCMTDIT)
+      case "HMRC-NI" | "HMRC-PT" => Seq(HMRCPIR)
+      case HMRCCBCORG | HMRCCBCNONUKORG => Seq(HMRCCBCORG, HMRCCBCNONUKORG)
+      case serviceKey => Seq(serviceKey)
     }.toSet
   }
 
@@ -127,21 +132,34 @@ with AuthActions {
                           .sorted(using Ordering[Invitation](using Ordering.by[Invitation, Instant](_.created).reverse))
                           .head
                       )
+                    val isCbcInvitationMismatchingClientEnrolment =
+                      invitation.service match {
+                        case service @ (HMRCCBCORG | HMRCCBCNONUKORG) =>
+                          enrolments.map(_.service).find(s => s == HMRCCBCORG || s == HMRCCBCNONUKORG) match {
+                            case Some(enrolmentService) => service != enrolmentService
+                            case None => false // Not even possible to happen
+                          }
+                        case _ => false
+                      }
                     for {
+                      correctedInvitation <-
+                        if isCbcInvitationMismatchingClientEnrolment then
+                          correctMismatchingCbcInvitation(invitation)
+                        else Future.successful(invitation)
                       existingRelationship <- checkRelationshipsService.findCurrentMainAgent(
-                        invitation,
-                        enrolments.find(_.service == invitation.service)
+                        correctedInvitation,
+                        enrolments.find(_.service == correctedInvitation.service)
                       )
                     } yield Ok(
                       Json.toJson(
                         ValidateInvitationResponse(
-                          invitation.invitationId,
-                          invitation.service,
+                          correctedInvitation.invitationId,
+                          correctedInvitation.service,
                           validateLinkResponse.name,
-                          invitation.status,
-                          invitation.lastUpdated,
+                          correctedInvitation.status,
+                          correctedInvitation.lastUpdated,
                           existingMainAgent = existingRelationship,
-                          invitation.clientType
+                          correctedInvitation.clientType
                         )
                       )
                     )
@@ -156,5 +174,24 @@ with AuthActions {
           }
       }
     }
+
+  private def correctMismatchingCbcInvitation(
+    invitation: Invitation
+  ): Future[Invitation] = {
+    val correctedService =
+      invitation.service match {
+        case HMRCCBCORG => HMRCCBCNONUKORG
+        case HMRCCBCNONUKORG => HMRCCBCORG
+        case _ => invitation.service
+      }
+    invitationService.updateInvitation(
+      service = invitation.service,
+      clientId = invitation.suppliedClientId,
+      clientIdType = invitation.suppliedClientIdType,
+      newService = correctedService,
+      newClientId = invitation.suppliedClientId,
+      newClientIdType = invitation.suppliedClientIdType
+    ).map(_ => invitation.copy(service = correctedService))
+  }
 
 }
