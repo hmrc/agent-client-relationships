@@ -144,9 +144,21 @@ class StrideClientDetailsService @Inject() (
         activeRelationships,
         taxIdentifier: TaxIdentifier
       )
-      clientDetails <- EitherT(findClientDetailsByTaxIdentifier(taxIdentifier))
-
-    } yield (clientDetails, activeRelationshipsWithAgentName)
+      clientDetails <- EitherT.right[RelationshipFailureResponse](
+        findClientDetailsByTaxIdentifier(taxIdentifier)
+      )
+      clientDetailsWithNameFallback <- EitherT.right[RelationshipFailureResponse](
+        if (clientDetails.name.nonEmpty)
+          Future.successful(clientDetails)
+        else
+          activeRelationshipsWithAgentName.headOption match {
+            case Some(relationship) =>
+              clientDetailsService.getFriendlyName(relationship.service, taxIdentifier.value)
+                .map(name => clientDetails.copy(name = name.getOrElse(clientDetails.name)))
+            case None => Future.successful(clientDetails)
+          }
+      )
+    } yield (clientDetailsWithNameFallback, activeRelationshipsWithAgentName)
 
   private def findAllActiveRelationshipForTaxId(
     taxIdentifier: TaxIdentifier
@@ -261,15 +273,19 @@ class StrideClientDetailsService @Inject() (
 
   private def findClientDetailsByTaxIdentifier(taxIdentifier: TaxIdentifier)(using
     request: RequestHeader
-  ): Future[Either[RelationshipFailureResponse, ClientDetailsResponse]] = clientDetailsService
+  ): Future[ClientDetailsResponse] = clientDetailsService
     .findClientDetailsByTaxIdentifier(taxIdentifier)
-    .map(
-      _.left
-        .map {
-          case ClientDetailsNotFound => RelationshipFailureResponse.ClientDetailsNotFound
-          case ErrorRetrievingClientDetails(status, msg) => RelationshipFailureResponse.ErrorRetrievingClientDetails(status, msg)
-        }
-    )
+    .map {
+      case Left(_) =>
+        ClientDetailsResponse(
+          name = "",
+          status = None,
+          isOverseas = None,
+          knownFacts = Seq.empty,
+          knownFactType = None
+        )
+      case Right(clientDetails) => clientDetails
+    }
 
   private def getNonSuspendedInvitations(
     clientId: String,

@@ -21,6 +21,7 @@ import org.mongodb.scala.ObservableFuture
 import play.api.libs.json.Json
 import play.api.mvc.AnyContentAsEmpty
 import play.api.test.FakeRequest
+import uk.gov.hmrc.agentclientrelationships.model.EnrolmentKey
 import uk.gov.hmrc.agentclientrelationships.model.Invitation
 import uk.gov.hmrc.agentclientrelationships.model.PartialAuthRelationship
 import uk.gov.hmrc.agentclientrelationships.model.Pending
@@ -1037,13 +1038,20 @@ with AfiRelationshipStub {
 
     }
 
-    "return 500 when client details fail" in {
+    "return a friendly name for ITSA relationships when client details fail" in {
       val clientsRelationshipsRequest: ClientsRelationshipsRequest = ClientsRelationshipsRequest(
         Seq(ClientRelationshipRequest(NinoType.id, nino.value), ClientRelationshipRequest(VrnType.id, vrn.value))
       )
 
       // set all required stub calls
       givenAuthorisedAsStrideUser(req, "someStrideId")
+      val enrolmentKey = EnrolmentKey(Service.MtdIt, mtdItId)
+      givenDelegatedGroupIdsExistFor(enrolmentKey, Set("friendly-group"))
+      givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
+        enrolmentKey,
+        "friendly-group",
+        "Friendly ITSA client"
+      )
 
       clientsRelationshipsRequest.clientRelationshipRequest
         .foreach { cr =>
@@ -1071,7 +1079,33 @@ with AfiRelationshipStub {
 
       // Test
       val result = doAgentPostRequest(requestPath, Json.toJson(clientsRelationshipsRequest).toString())
-      result.status shouldBe 500
+      result.status shouldBe 200
+      val response = result.json.as[ActiveClientsRelationshipResponse]
+      response.activeClientRelationships.filter(_.clientId == nino.value) shouldBe Seq(
+        ActiveClientRelationship(
+          nino.value,
+          "Friendly ITSA client",
+          arn.value,
+          "ABC Ltd",
+          Service.MtdIt.id
+        ),
+        ActiveClientRelationship(
+          nino.value,
+          "Friendly ITSA client",
+          arn2.value,
+          "DEF Ltd",
+          Service.MtdItSupp.id
+        )
+      )
+      response.activeClientRelationships.filter(_.clientId == vrn.value) shouldBe Seq(
+        ActiveClientRelationship(
+          vrn.value,
+          "CFG Solutions",
+          arn.value,
+          "ABC Ltd",
+          Service.Vat.id
+        )
+      )
 
     }
 
@@ -1112,12 +1146,13 @@ with AfiRelationshipStub {
       result.status shouldBe 500
       result.body.contains("/agent-services-account/agent-record-with-checks/arn/AARN0000004' returned 404") shouldBe true
     }
-    "return 404 when get client data fail" in {
+    "return an empty client name when VAT client data and the friendly name are unavailable" in {
       val clientsRelationshipsRequest: ClientsRelationshipsRequest = ClientsRelationshipsRequest(
         Seq(ClientRelationshipRequest(VrnType.id, vrn.value))
       )
 
       givenAuthorisedAsStrideUser(req, "someStrideId")
+      givenDelegatedGroupIdsNotExistFor(EnrolmentKey(Service.Vat, vrn))
 
       clientsRelationshipsRequest.clientRelationshipRequest
         .foreach { cr =>
@@ -1132,7 +1167,44 @@ with AfiRelationshipStub {
         }
 
       val result = doAgentPostRequest(requestPath, Json.toJson(clientsRelationshipsRequest).toString())
-      result.status shouldBe 404
+      result.status shouldBe 200
+      result.json.as[ActiveClientsRelationshipResponse] shouldBe ActiveClientsRelationshipResponse(
+        Seq(ActiveClientRelationship(
+          vrn.value,
+          "",
+          arn.value,
+          "ABC Ltd",
+          Service.Vat.id
+        ))
+      )
+    }
+
+    "return a friendly name when VAT client data is not found" in {
+      val clientsRelationshipsRequest = ClientsRelationshipsRequest(Seq(ClientRelationshipRequest(VrnType.id, vrn.value)))
+      val enrolmentKey = EnrolmentKey(Service.Vat, vrn)
+
+      givenAuthorisedAsStrideUser(req, "someStrideId")
+      givenDESRespondsWithStatusForVrn(vrn, 404)
+      getAllActiveRelationshipsViaClient(vrn, arn)
+      givenAgentRecord(arn, testAgentRecord)
+      givenDelegatedGroupIdsExistFor(enrolmentKey, Set("friendly-group"))
+      givenEnrolmentWithFriendlyNameExistsForAgentGroupId(
+        enrolmentKey,
+        "friendly-group",
+        "Friendly VAT client"
+      )
+
+      val result = doAgentPostRequest(requestPath, Json.toJson(clientsRelationshipsRequest).toString())
+      result.status shouldBe 200
+      result.json.as[ActiveClientsRelationshipResponse] shouldBe ActiveClientsRelationshipResponse(
+        Seq(ActiveClientRelationship(
+          vrn.value,
+          "Friendly VAT client",
+          arn.value,
+          "ABC Ltd",
+          Service.Vat.id
+        ))
+      )
     }
 
   }

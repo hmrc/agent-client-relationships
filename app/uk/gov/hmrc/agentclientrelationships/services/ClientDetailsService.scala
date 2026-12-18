@@ -94,7 +94,7 @@ extends RequestAwareLogging {
 
   def findClientDetailsByTaxIdentifier(
     taxIdentifier: TaxIdentifier
-  )(using request: RequestHeader): Future[Either[ClientDetailsFailureResponse, ClientDetailsResponse]] =
+  )(using request: RequestHeader): Future[Either[ClientDetailsFailureResponse, ClientDetailsResponse]] = {
     taxIdentifier match {
       case NinoWithoutSuffix(nino) => EitherT(getItsaClientDetails(nino)).orElse(EitherT(getIrvClientDetails(nino))).value
       case Vrn(vrn) => getVatClientDetails(vrn)
@@ -106,6 +106,7 @@ extends RequestAwareLogging {
       case PlrId(plrId) => getPillar2ClientDetails(plrId)
       case _ => Future.successful(Left(ClientDetailsNotFound))
     }
+  }
 
   def findClientDetails(
     service: String,
@@ -145,7 +146,7 @@ extends RequestAwareLogging {
     }
   }
 
-  private def getFriendlyName(
+  def getFriendlyName(
     service: String,
     clientId: String
   )(using request: RequestHeader): Future[Option[String]] =
