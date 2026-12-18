@@ -144,7 +144,7 @@ with AuthActions {
                     for {
                       correctedInvitation <-
                         if isCbcInvitationMismatchingClientEnrolment then
-                          correctMismatchingCbcInvitation(invitation)
+                          correctMismatchingCbcInvitations(invitation)
                         else Future.successful(invitation)
                       existingRelationship <- checkRelationshipsService.findCurrentMainAgent(
                         correctedInvitation,
@@ -175,7 +175,7 @@ with AuthActions {
       }
     }
 
-  private def correctMismatchingCbcInvitation(
+  private def correctMismatchingCbcInvitations(
     invitation: Invitation
   ): Future[Invitation] = {
     val correctedService =
@@ -184,7 +184,7 @@ with AuthActions {
         case HMRCCBCNONUKORG => HMRCCBCORG
         case _ => invitation.service
       }
-    invitationService.updateInvitation(
+    invitationService.updateInvitations(
       service = invitation.service,
       clientId = invitation.suppliedClientId,
       clientIdType = invitation.suppliedClientIdType,

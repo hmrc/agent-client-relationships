@@ -372,7 +372,7 @@ extends RepositoryISpec[Invitation] {
       val invitation = pendingInvitation()
       await(repository.collection.insertOne(invitation).toFuture())
       await(
-        repository.updateInvitation(
+        repository.updateInvitations(
           invitation.service,
           invitation.suppliedClientId,
           invitation.suppliedClientIdType,
@@ -389,7 +389,7 @@ extends RepositoryISpec[Invitation] {
     "fail to update a client ID and client ID type when no matching invitation is found" in {
       await(repository.collection.insertOne(pendingInvitation()).toFuture())
       await(
-        repository.updateInvitation(
+        repository.updateInvitations(
           "MTD-IT-ID",
           "XYZ",
           "XYZType",

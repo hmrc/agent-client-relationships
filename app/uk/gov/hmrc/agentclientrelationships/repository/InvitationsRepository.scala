@@ -325,7 +325,7 @@ with RequestAwareLogging {
     .toFuture()
     .map(_.getModifiedCount == 1L)
 
-  def updateInvitation(
+  def updateInvitations(
     service: String,
     clientId: String,
     clientIdType: String,
@@ -333,7 +333,7 @@ with RequestAwareLogging {
     newClientId: String,
     newClientIdType: String
   ): Future[Boolean] = collection
-    .updateOne(
+    .updateMany(
       and(
         equal(serviceKey, service),
         equal(suppliedClientIdHashKey, hmac.hash(PlainText(clientId))),
@@ -343,12 +343,11 @@ with RequestAwareLogging {
         set(serviceKey, newService),
         set(suppliedClientIdKey, encryptedString(newClientId)),
         set(suppliedClientIdHashKey, hmac.hash(PlainText(newClientId))),
-        set("suppliedClientIdType", newClientIdType),
-        set("lastUpdated", Instant.now)
+        set("suppliedClientIdType", newClientIdType)
       )
     )
     .toFuture()
-    .map(_.getModifiedCount == 1L)
+    .map(_.getModifiedCount > 0)
 
   private def makeTrackRequestsFilters(
     statusFilter: Option[String],
