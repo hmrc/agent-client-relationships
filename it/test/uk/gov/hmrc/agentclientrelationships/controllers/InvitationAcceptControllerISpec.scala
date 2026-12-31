@@ -20,15 +20,24 @@ import org.mongodb.scala.ObservableFuture
 
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
 import com.github.tomakehurst.wiremock.client.WireMock.containing
+import com.github.tomakehurst.wiremock.client.WireMock.delete
+import com.github.tomakehurst.wiremock.client.WireMock.equalToJson
+import com.github.tomakehurst.wiremock.client.WireMock.getAllServeEvents
 import com.github.tomakehurst.wiremock.client.WireMock.post
+import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.stubFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
+import com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo
+import com.github.tomakehurst.wiremock.client.WireMock.verify
 import com.github.tomakehurst.wiremock.stubbing.Scenario
+import com.github.tomakehurst.wiremock.stubbing.ServeEvent
 import play.api.i18n.Lang
 import play.api.i18n.Langs
 import play.api.i18n.MessagesApi
+import play.api.libs.json.Json
 import play.api.test.Helpers.NO_CONTENT
 import uk.gov.hmrc.agentclientrelationships.audit.AgentClientRelationshipEvent
+import uk.gov.hmrc.agentclientrelationships.audit.AuditData
 import uk.gov.hmrc.agentclientrelationships.model.Accepted
 import uk.gov.hmrc.agentclientrelationships.model.DeAuthorised
 import uk.gov.hmrc.agentclientrelationships.model.EmailInformation
@@ -39,6 +48,7 @@ import uk.gov.hmrc.agentclientrelationships.model.PartialAuthRelationship
 import uk.gov.hmrc.agentclientrelationships.model.Pending
 import uk.gov.hmrc.agentclientrelationships.repository.InvitationsRepository
 import uk.gov.hmrc.agentclientrelationships.repository.PartialAuthRepository
+import uk.gov.hmrc.agentclientrelationships.services.DeleteRelationshipsService
 import uk.gov.hmrc.agentclientrelationships.stubs.AfiRelationshipStub
 import uk.gov.hmrc.agentclientrelationships.stubs.AucdStubs
 import uk.gov.hmrc.agentclientrelationships.stubs.AuthStub
@@ -48,18 +58,22 @@ import uk.gov.hmrc.agentclientrelationships.stubs.EnrolmentStoreProxyStubs
 import uk.gov.hmrc.agentclientrelationships.stubs.HipStub
 import uk.gov.hmrc.agentclientrelationships.stubs.RelationshipStubs
 import uk.gov.hmrc.agentclientrelationships.stubs.UsersGroupsSearchStubs
+import uk.gov.hmrc.agentclientrelationships.support.NoRequest
 import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.CgtTestData
 import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.IrvTestData
 import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.ItsaSuppTestData
 import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.ItsaTestData
 import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.TaxRegimeTestData
 import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.TestData
+import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.VatSuppTestData
+import uk.gov.hmrc.agentclientrelationships.testsupport.testdata.VatTestData
 
 import java.time.Instant
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import scala.concurrent.ExecutionContext
+import scala.jdk.CollectionConverters.*
 
 class InvitationAcceptControllerISpec
 extends BaseISpec
@@ -742,6 +756,148 @@ with EmailStubs {
       invitations.head.status shouldBe Pending
 
       DataStreamStub.verifyAuditRequestNotSent(AgentClientRelationshipEvent.RespondToInvitation)
+    }
+  }
+
+  "Accepting a VAT supporting invitation for the same agent after a failed main-role deletion" should {
+    "keep the invitation pending until HIP deletion recovers" in {
+      val arn = TestData.arn
+      val groupId = TestData.groupId
+      val oldEnrolment = VatTestData.enrolment
+      val newEnrolment = VatSuppTestData.enrolment
+      val invitation = pendingInvitation(VatSuppTestData)
+      val acceptPath = getRequestPath(invitation.invitationId)
+      val hipUrl = "/etmp/RESTAdapter/rosm/agent-relationship"
+      val hipPath = urlEqualTo(hipUrl)
+      val eacdDeleteUrl = s"/tax-enrolments/groups/$groupId/enrolments/${oldEnrolment.tag}"
+      val deletionScenario = "VAT main role deletion"
+
+      def vatPayload(
+        action: String,
+        profile: String,
+        exclusive: Boolean
+      ) = Json.obj(
+        "arn" -> arn.value,
+        "refNumber" -> VatTestData.clientId.value,
+        "regime" -> "VATC",
+        "idType" -> "VRN",
+        "relationshipType" -> "ZA01",
+        "action" -> action,
+        "authProfile" -> profile,
+        "isExclusiveAgent" -> exclusive
+      )
+
+      val mainDelete = vatPayload(
+        "0002",
+        "ALL00001",
+        true
+      )
+      val supportingCreate = vatPayload(
+        "0001",
+        "VATCS001",
+        false
+      )
+      val supportingDelete = vatPayload(
+        "0002",
+        "VATCS001",
+        false
+      )
+
+      def hipWrites =
+        getAllServeEvents().asScala.reverseIterator
+          .filter(event => event.getRequest.getUrl == hipUrl && event.getRequest.getMethod.getName == "POST")
+          .toList
+
+      def retryResult(event: ServeEvent) =
+        (
+          Json.parse(event.getRequest.getBodyAsString),
+          event.getResponseDefinition.getStatus,
+          (Json.parse(event.getResponseDefinition.getBody) \ "code").as[String]
+        )
+
+      val hipSuccess = aResponse().withStatus(200).withBody("""{"processingDate":"2001-12-17T09:30:47Z"}""")
+
+      AucdStubs.givenCacheRefresh(arn)
+      VatSuppTestData.clientAuthStubs()
+      RelationshipStubs.givenPrincipalAgentUser(arn, groupId)
+      UsersGroupsSearchStubs.givenGroupInfo(groupId, TestData.agentCode)
+      UsersGroupsSearchStubs.givenAdminUser(groupId, TestData.adminUser)
+      RelationshipStubs.givenDelegatedGroupIdsExistFor(oldEnrolment, Set(groupId))
+      stubFor(delete(urlEqualTo(eacdDeleteUrl))
+        .inScenario(deletionScenario)
+        .whenScenarioStateIs(Scenario.STARTED)
+        .willSetStateTo("EACD deallocated")
+        .willReturn(aResponse().withStatus(NO_CONTENT)))
+      stubFor(post(hipPath).withRequestBody(equalToJson(mainDelete.toString))
+        .inScenario(deletionScenario)
+        .whenScenarioStateIs("EACD deallocated")
+        .willReturn(aResponse().withStatus(500)))
+      invitationRepo.collection.insertOne(invitation).toFuture().futureValue
+
+      doAgentPutRequest(acceptPath).status shouldBe 502
+
+      EnrolmentStoreProxyStubs.verifyEnrolmentDeallocationAttempt(groupId, oldEnrolment)
+      hipWrites.map(event => (Json.parse(event.getRequest.getBodyAsString), event.getResponseDefinition.getStatus)) shouldBe
+        List((mainDelete, 500))
+      val deletionRecord = deleteRecordRepository.findBy(arn, oldEnrolment).futureValue.get
+      deletionRecord.needToDeleteEtmpRecord shouldBe true
+      deletionRecord.needToDeleteEsRecord shouldBe false
+
+      RelationshipStubs.givenDelegatedGroupIdsNotExistFor(oldEnrolment)
+      stubFor(post(hipPath).withRequestBody(equalToJson(supportingCreate.toString)).willReturn(
+        aResponse().withStatus(422)
+          .withBody("""{"code":"004","text":"Incorrect Relationship Authorisation Profile"}""")
+      ))
+      // ACR tries to remove the requested profile before retrying its creation.
+      stubFor(post(hipPath).withRequestBody(equalToJson(supportingDelete.toString)).willReturn(
+        aResponse().withStatus(422).withBody("""{"code":"014","text":"No active relationship found"}""")
+      ))
+
+      val writesBeforeRetry = hipWrites.size
+      doAgentPutRequest(acceptPath).status shouldBe 500
+
+      hipWrites.drop(writesBeforeRetry).map(retryResult) shouldBe List(
+        (supportingCreate, 422, "004"),
+        (supportingDelete, 422, "014"),
+        (supportingCreate, 422, "004")
+      )
+      verify(0, postRequestedFor(urlPathEqualTo(s"/tax-enrolments/groups/$groupId/enrolments/${newEnrolment.tag}")))
+      invitationRepo.findAllForAgent(arn.value).futureValue.map(_.status) shouldBe Seq(Pending)
+      deleteRecordRepository.findBy(arn, oldEnrolment).futureValue.map(_.copy(headerCarrier = None)) shouldBe
+        Some(deletionRecord.copy(headerCarrier = None))
+
+      stubFor(post(hipPath).withRequestBody(equalToJson(mainDelete.toString)).willReturn(hipSuccess))
+      val deleteService = app.injector.instanceOf[DeleteRelationshipsService]
+      deleteService.checkDeleteRecordAndEventuallyResume(arn, oldEnrolment)(using NoRequest, new AuditData).futureValue shouldBe true
+
+      hipWrites.drop(writesBeforeRetry + 3).map(event => Json.parse(event.getRequest.getBodyAsString)) shouldBe List(mainDelete)
+      EnrolmentStoreProxyStubs.verifyEnrolmentDeallocationAttempt(groupId, oldEnrolment)
+      deleteRecordRepository.findBy(arn, oldEnrolment).futureValue shouldBe None
+
+      stubFor(post(hipPath).withRequestBody(equalToJson(supportingCreate.toString)).willReturn(hipSuccess))
+      EnrolmentStoreProxyStubs.givenEnrolmentAllocationSucceeds(
+        groupId,
+        TestData.adminUser,
+        newEnrolment,
+        TestData.agentCode
+      )
+      EnrolmentStoreProxyStubs.givenUpdateEnrolmentFriendlyNameResponse(
+        groupId,
+        newEnrolment.tag,
+        NO_CONTENT
+      )
+      EmailStubs.givenEmailSent(testEmail(VatSuppTestData))
+
+      doAgentPutRequest(acceptPath).status shouldBe NO_CONTENT
+
+      hipWrites.drop(writesBeforeRetry + 4).map(event => Json.parse(event.getRequest.getBodyAsString)) shouldBe List(supportingCreate)
+      EnrolmentStoreProxyStubs.verifyEnrolmentAllocationAttempt(
+        groupId,
+        TestData.adminUser,
+        newEnrolment,
+        TestData.agentCode
+      )
+      invitationRepo.findAllForAgent(arn.value).futureValue.map(_.status) shouldBe Seq(Accepted)
     }
   }
 
