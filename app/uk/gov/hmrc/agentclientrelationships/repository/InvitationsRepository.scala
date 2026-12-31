@@ -105,6 +105,16 @@ extends PlayMongoRepository[Invitation](
         .name("uniquePendingIndex")
         .unique(true)
     ),
+    InvitationsRepository.uniquePendingRoleIndex(
+      "uniquePendingItsaRoleIndex",
+      Service.MtdIt,
+      Service.MtdItSupp
+    ),
+    InvitationsRepository.uniquePendingRoleIndex(
+      "uniquePendingVatRoleIndex",
+      Service.Vat,
+      Service.VatSupp
+    ),
     IndexModel(
       Indexes.ascending("created"),
       IndexOptions().name("timeToLive").expireAfter(appConfig.invitationsTtl, TimeUnit.DAYS)
@@ -464,6 +474,25 @@ with RequestAwareLogging {
 }
 
 object InvitationsRepository {
+
+  private def uniquePendingRoleIndex(
+    name: String,
+    main: Service,
+    supporting: Service
+  ): IndexModel = IndexModel(
+    Indexes.ascending(arnHashKey, suppliedClientIdHashKey),
+    IndexOptions()
+      .name(name)
+      .partialFilterExpression(and(
+        equal(statusKey, Codecs.toBson[InvitationStatus](Pending)),
+        in(
+          serviceKey,
+          main.id,
+          supporting.id
+        )
+      ))
+      .unique(true)
+  )
 
   val endedByClient = "Client"
   val endedByHMRC = "HMRC"

@@ -47,6 +47,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import scala.concurrent.ExecutionContext
+import scala.concurrent.Future
 
 class InvitationControllerISpec
 extends BaseISpec
@@ -196,6 +197,58 @@ with TestData {
           verifyCreateInvitationAuditSent(requestPath, invitation)
         }
       )
+
+    def prepareVatCreation(): Unit = {
+      givenAuditConnector()
+      givenAgentRecord(arn, testAgentRecord)
+      givenUserAuthorised()
+    }
+
+    def createVatInvitation(service: Service) = doAgentPostRequest(
+      s"/agent-client-relationships/agent/${arn.value}/authorisation-request",
+      Json.toJson(allServices(HMRCMTDVAT).copy(service = service.id))
+    )
+
+    val duplicateVatResponse = Json.obj(
+      "code" -> "DUPLICATE_AUTHORISATION_REQUEST",
+      "message" -> "An authorisation request for this service has already been created and is awaiting the client’s response."
+    )
+
+    Seq(Vat -> VatSupp, VatSupp -> Vat).foreach { case (first, second) =>
+      s"reject a pending ${second.id} invitation after creating ${first.id}" in {
+        prepareVatCreation()
+
+        createVatInvitation(first).status shouldBe CREATED
+        val duplicate = createVatInvitation(second)
+        duplicate.status shouldBe FORBIDDEN
+        duplicate.json shouldBe duplicateVatResponse
+        invitationRepo.findAllForAgent(arn.value).futureValue.map(invitation => invitation.service -> invitation.status) shouldBe
+          Seq(first.id -> Pending)
+      }
+    }
+
+    "persist one pending VAT invitation when both roles are requested concurrently" in {
+      prepareVatCreation()
+
+      val main = Future(scala.concurrent.blocking(createVatInvitation(Vat)))
+      val supporting = Future(scala.concurrent.blocking(createVatInvitation(VatSupp)))
+      val responses = Future.sequence(Seq(main, supporting)).futureValue
+
+      responses.map(_.status).sorted shouldBe Seq(CREATED, FORBIDDEN)
+      responses.find(_.status == FORBIDDEN).get.json shouldBe duplicateVatResponse
+      invitationRepo.findAllForAgent(arn.value).futureValue.map(_.status) shouldBe Seq(Pending)
+    }
+
+    "allow the opposite VAT invitation after the earlier invitation leaves pending" in {
+      prepareVatCreation()
+
+      val main = createVatInvitation(Vat)
+      main.status shouldBe CREATED
+      invitationRepo.updateStatus((main.json \ "invitationId").as[String], Cancelled).futureValue.status shouldBe Cancelled
+
+      createVatInvitation(VatSupp).status shouldBe CREATED
+      invitationRepo.findAllForAgent(arn.value).futureValue.filter(_.status == Pending).map(_.service) shouldBe Seq(VatSupp.id)
+    }
 
     "return 201 status and valid JSON when invitation is created for altItSa" in {
       val suppliedClientId = nino.value

@@ -37,6 +37,7 @@ import uk.gov.hmrc.agentclientrelationships.services.AgentRecordService
 import uk.gov.hmrc.agentclientrelationships.services.InvitationLinkService
 import uk.gov.hmrc.agentclientrelationships.stubs.*
 import uk.gov.hmrc.agentclientrelationships.support.TestData
+import uk.gov.hmrc.agentclientrelationships.model.identifiers.NinoWithoutSuffix
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.Service.*
 import uk.gov.hmrc.agentclientrelationships.model.identifiers.SuspensionDetails
 import uk.gov.hmrc.auth.core.AuthConnector
@@ -108,14 +109,17 @@ with TestData {
     .createNew(
       arn = arn.value,
       service = MtdItSupp,
-      suppliedClientId = nino,
+      suppliedClientId = NinoWithoutSuffix("AB123457"),
       clientName = "TestClientName",
       agencyName = agencyName,
       agencyEmail = "agent@email.com",
       expiryDate = testDate,
       clientType = Some("personal")
     )
-    .copy(created = testTime, lastUpdated = testTime)
+    .copy(
+      created = testTime,
+      lastUpdated = testTime
+    )
 
   val vatInvitation: Invitation = Invitation
     .createNew(

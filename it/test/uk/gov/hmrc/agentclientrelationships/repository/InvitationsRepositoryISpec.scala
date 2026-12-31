@@ -134,6 +134,33 @@ extends RepositoryISpec[Invitation] {
       )
     }
 
+    "scope VAT pending uniqueness to the agent, client and tax service" in {
+      val main = pendingInvitation()
+      val differentAgent = pendingInvitation(arn = "XARN7654321", service = Service.VatSupp)
+      val differentClient = pendingInvitation(service = Service.VatSupp, clientId = Vrn("123456788"))
+      // Use the same supplied identifier to isolate the tax-service part of the index.
+      val differentService = pendingInvitation(service = Service.Ppt)
+
+      await(repository.collection.insertMany(Seq(
+        main,
+        differentAgent,
+        differentClient,
+        differentService
+      )).toFuture())
+
+      await(repository.collection.countDocuments().toFuture()).head shouldBe 4
+    }
+
+    "prevent both ITSA roles from being pending for the same agent and client" in {
+      val client = NinoWithoutSuffix("AB123456")
+      await(repository.collection.insertOne(pendingInvitation(service = MtdIt, clientId = client)).toFuture())
+
+      val duplicate = intercept[MongoWriteException] {
+        await(repository.collection.insertOne(pendingInvitation(service = Service.MtdItSupp, clientId = client)).toFuture())
+      }
+      duplicate.getError.getCode shouldBe 11000
+    }
+
     "retrieve all existing invitations for a given ARN" in {
       val listOfInvitations = Seq(
         pendingInvitation(clientId = Vrn("123456789")),
@@ -410,7 +437,7 @@ extends RepositoryISpec[Invitation] {
         ),
         pendingInvitation().copy(
           invitationId = "345",
-          suppliedClientId = "678",
+          suppliedClientId = "679",
           service = HMRCMTDITSUPP
         ),
         pendingInvitation()
